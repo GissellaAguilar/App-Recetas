@@ -1,0 +1,138 @@
+/* Estilos globales y temas visuales para Recetas Perfectas con degradados visibles */
+
+:root {
+  --font-serif: 'Literata', Georgia, 'Times New Roman', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
+  /* Tema por defecto: Vanilla (Degradado crema claro a beige canela tostado) */
+  --bg-primary: #FAF7F2;
+  --bg-gradient: linear-gradient(180deg, #FCFAF6 0%, #E5D5C0 100%);
+  --bg-card: #FFFFFF;
+  --bg-surface: #F5EFE6;
+  --bg-input: #FAF8F5;
+  --text-primary: #2C241E;
+  --text-secondary: #74685D;
+  --text-muted: #9E9184;
+  --border-color: #E8DFD3;
+  --border-focus: #8C5E3C;
+  --primary: #8C5E3C;
+  --primary-hover: #6E4424;
+  --primary-light: #F4ECE1;
+  --primary-contrast: #FFFFFF;
+  --primary-gradient: linear-gradient(135deg, #C2936D 0%, #6E4424 100%);
+  --accent: #D4A373;
+  --star-color: #E6A23C;
+  --danger: #C2410C;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --shadow-sm: 0 2px 6px rgba(44, 36, 30, 0.06);
+  --shadow-md: 0 4px 16px rgba(44, 36, 30, 0.10);
+  --shadow-lg: 0 8px 24px rgba(44, 36, 30, 0.14);
+}
+
+/* TEMA SAGE (Degradado blanco menta claro a verde salvia medio visible) */
+[data-theme='sage'] {
+  --bg-primary: #F4F7F4;
+  --bg-gradient: linear-gradient(180deg, #F6FAF6 0%, #BDD7C2 100%);
+  --bg-card: #FFFFFF;
+  --bg-surface: #E8EFE8;
+  --bg-input: #F6FAF6;
+  --text-primary: #1E2B20;
+  --text-secondary: #566858;
+  --text-muted: #839685;
+  --border-color: #D3E0D4;
+  --border-focus: #447754;
+  --primary: #447754;
+  --primary-hover: #2F593E;
+  --primary-light: #E3EDE4;
+  --primary-contrast: #FFFFFF;
+  --primary-gradient: linear-gradient(135deg, #7BB28D 0%, #2F593E 100%);
+  --accent: #86B090;
+  --star-color: #E6A23C;
+  --danger: #BA3C2A;
+}
+
+/* TEMA OCEAN (Degradado azul hielo claro a petróleo cerúleo visible) */
+[data-theme='ocean'] {
+  --bg-primary: #F2F6F8;
+  --bg-gradient: linear-gradient(180deg, #F3F8FA 0%, #B2D3E0 100%);
+  --bg-card: #FFFFFF;
+  --bg-surface: #E3ECF0;
+  --bg-input: #F4F8FA;
+  --text-primary: #1B2B32;
+  --text-secondary: #51646E;
+  --text-muted: #7E939E;
+  --border-color: #D0DFE5;
+  --border-focus: #376F86;
+  --primary: #376F86;
+  --primary-hover: #1E4C60;
+  --primary-light: #DFEBF0;
+  --primary-contrast: #FFFFFF;
+  --primary-gradient: linear-gradient(135deg, #60A5C2 0%, #1E4C60 100%);
+  --accent: #6C9FB3;
+  --star-color: #E6A23C;
+  --danger: #BA3C2A;
+}
+
+/* TEMA ROSE (Degradado rosa suave claro a arcilla borgoña suave visible) */
+[data-theme='rose'] {
+  --bg-primary: #FAF3F4;
+  --bg-gradient: linear-gradient(180deg, #FCF5F6 0%, #E2B9C0 100%);
+  --bg-card: #FFFFFF;
+  --bg-surface: #F3E5E7;
+  --bg-input: #FAF5F6;
+  --text-primary: #2D1D21;
+  --text-secondary: #6F555A;
+  --text-muted: #9E8388;
+  --border-color: #E8D3D6;
+  --border-focus: #A45564;
+  --primary: #A45564;
+  --primary-hover: #7C2E3C;
+  --primary-light: #F4E2E5;
+  --primary-contrast: #FFFFFF;
+  --primary-gradient: linear-gradient(135deg, #DB8798 0%, #7C2E3C 100%);
+  --accent: #C78B96;
+  --star-color: #E6A23C;
+  --danger: #BA3C2A;
+}
+
+/* Reseteo y estructura base */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-serif);
+  background: var(--bg-gradient, var(--bg-primary)) fixed no-repeat;
+  background-size: cover;
+  color: var(--text-primary);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Scrollbar estilizada */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}

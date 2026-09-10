@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Recetas Perfectas</string>
+    <string name="title_activity_main">Recetas Perfectas</string>
+    <string name="package_name">com.recetasperfectas.app</string>
+    <string name="custom_url_scheme">com.recetasperfectas.app</string>
+</resources>
