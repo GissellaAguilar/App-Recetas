@@ -37,6 +37,48 @@ export const geminiService = {
   },
 
   /**
+   * Verifica si la API Key de Gemini es válida realizando una petición rápida
+   */
+  async testConnection(customKey?: string): Promise<{ success: boolean; message: string }> {
+    const apiKey = (customKey !== undefined ? customKey : this.getApiKey()).trim();
+    if (!apiKey) {
+      return {
+        success: false,
+        message: 'No se ha ingresado ninguna API Key de Gemini.'
+      };
+    }
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: 'Responde únicamente con OK' }] }]
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.text();
+        return {
+          success: false,
+          message: `Error ${res.status}: ${err.slice(0, 120) || 'Clave no válida o revocada.'}`
+        };
+      }
+
+      return {
+        success: true,
+        message: '¡Conexión verificada con Google Gemini 2.0 Flash! ✨'
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: `Error de conexión: ${err.message || err}`
+      };
+    }
+  },
+
+  /**
    * Transcribe una foto de receta o receta manuscrita a datos estructurados
    * usando Gemini 2.0 Flash Vision
    */
