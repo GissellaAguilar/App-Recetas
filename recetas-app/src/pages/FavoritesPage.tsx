@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useHistory } from 'react-router-dom';
-import { HeaderNav } from '../components/HeaderNav';
 import { RecipeCard } from '../components/RecipeCard';
 import { recipeRepository } from '../services/recipeRepository';
 import type { Recipe } from '../types/recipe';
@@ -20,9 +19,7 @@ export const FavoritesPage: React.FC = () => {
   const favoriteRecipes = recipes.filter(r => r.isFavorite);
 
   return (
-    <div className="app-container">
-      <HeaderNav />
-
+    <div className="app-container" style={{ paddingBottom: '90px' }}>
       <main className="main-content">
         <div style={{ marginBottom: '2.5rem', marginTop: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>

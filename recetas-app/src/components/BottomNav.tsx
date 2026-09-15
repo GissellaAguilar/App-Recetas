@@ -1,16 +1,33 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 
 export const BottomNav: React.FC = () => {
   const history = useHistory();
   const location = useLocation();
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [isCompact, setIsCompact] = useState(false);
 
-  // Ocultar barra en páginas de formulario (cancelar y guardar tienen prioridad ergonómica abajo)
-  const isFormPage = location.pathname.startsWith('/receta/nueva') || location.pathname.startsWith('/receta/editar');
-  if (isFormPage) {
-    return null;
-  }
+  // Escuchar el scroll para encoger la barra suavemente sin desaparecer nunca
+  useEffect(() => {
+    const handleScroll = () => {
+      const scrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+      const shouldBeCompact = scrollY > 25;
+      setIsCompact(shouldBeCompact);
+      document.documentElement.style.setProperty(
+        '--current-nav-height',
+        shouldBeCompact ? '48px' : '64px'
+      );
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    document.addEventListener('scroll', handleScroll, { passive: true });
+    handleScroll();
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('scroll', handleScroll);
+    };
+  }, []);
 
   const handleScanClick = () => {
     setShowAddMenu(false);
@@ -37,11 +54,12 @@ export const BottomNav: React.FC = () => {
             right: 0,
             bottom: 0,
             backgroundColor: 'rgba(0,0,0,0.5)',
-            zIndex: 998,
+            zIndex: 1100,
             display: 'flex',
             justifyContent: 'center',
             alignItems: 'flex-end',
-            paddingBottom: '90px'
+            paddingBottom: isCompact ? '65px' : '82px',
+            transition: 'padding-bottom 0.25s ease'
           }}
         >
           <div
@@ -116,7 +134,12 @@ export const BottomNav: React.FC = () => {
         </div>
       )}
 
-      <nav className="bottom-navbar" role="navigation" aria-label="Navegación principal">
+      {/* Barra de navegación siempre visible, con clase compact al hacer scroll */}
+      <nav
+        className={`bottom-navbar ${isCompact ? 'compact' : ''}`}
+        role="navigation"
+        aria-label="Navegación principal"
+      >
         {/* 1. Botón Inicio */}
         <button
           className={`bottom-nav-item ${location.pathname === '/' ? 'active' : ''}`}

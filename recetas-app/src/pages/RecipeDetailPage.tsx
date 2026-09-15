@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useHistory } from 'react-router-dom';
-import { HeaderNav } from '../components/HeaderNav';
 import { ExportModal } from '../components/ExportModal';
 import { ShoppingListModal } from '../components/ShoppingListModal';
 import { recipeRepository } from '../services/recipeRepository';
@@ -53,8 +52,7 @@ export const RecipeDetailPage: React.FC = () => {
 
   if (!recipe) {
     return (
-      <div className="app-container">
-        <HeaderNav />
+      <div className="app-container" style={{ paddingBottom: '90px' }}>
         <main className="main-content">
           <div className="empty-state">
             <div className="empty-icon">🔍</div>
@@ -122,8 +120,6 @@ export const RecipeDetailPage: React.FC = () => {
 
   return (
     <div className="app-container" style={{ paddingBottom: '90px' }}>
-      <HeaderNav />
-
       <main className="main-content">
         {/* Barra superior de acciones */}
         <div className="detail-top-nav">

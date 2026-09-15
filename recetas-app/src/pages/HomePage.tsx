@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useHistory } from 'react-router-dom';
-import { HeaderNav } from '../components/HeaderNav';
 import { RecipeCard } from '../components/RecipeCard';
 import { BottomSheetFilter } from '../components/BottomSheetFilter';
 import { OnboardingModal } from '../components/OnboardingModal';
@@ -144,7 +143,6 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="app-container" style={{ paddingBottom: '90px' }}>
-      <HeaderNav />
       <OnboardingModal />
 
       <main className="main-content">

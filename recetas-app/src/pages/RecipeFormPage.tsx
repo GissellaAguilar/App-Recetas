@@ -377,7 +377,7 @@ export const RecipeFormPage: React.FC = () => {
   };
 
   return (
-    <div className="app-container" style={{ paddingBottom: '90px' }}>
+    <div className="app-container" style={{ paddingBottom: '160px' }}>
       <main className="main-content">
         {/* Cabecera limpia: Título únicamente */}
         <div style={{ padding: '1.2rem 0 1rem', borderBottom: '1px solid var(--border-color)', marginBottom: '1.5rem', textAlign: 'center' }}>
