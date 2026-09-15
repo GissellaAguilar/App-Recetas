@@ -65,6 +65,8 @@ export interface UserProfile {
   followersCount: number;
   followingCount: number;
   createdAt?: string;
+  hasCompletedTutorial?: boolean;
+  isNewUser?: boolean;
 }
 
 export interface ShoppingListItem {

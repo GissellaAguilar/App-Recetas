@@ -1,24 +1,44 @@
 import React, { useState, useEffect } from 'react';
+import { authService } from '../services/authService';
 
-const ONBOARDING_KEY = 'recetas_has_seen_onboarding';
+interface OnboardingModalProps {
+  isOpen?: boolean;
+  onClose?: () => void;
+}
 
-export const OnboardingModal: React.FC = () => {
-  const [isOpen, setIsOpen] = useState(false);
+export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen: propIsOpen, onClose: propOnClose }) => {
+  const [internalOpen, setInternalOpen] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
 
   useEffect(() => {
-    const hasSeen = localStorage.getItem(ONBOARDING_KEY);
-    if (!hasSeen) {
-      setIsOpen(true);
+    if (propIsOpen !== undefined) {
+      setInternalOpen(propIsOpen);
+      return;
     }
-  }, []);
 
-  const handleFinish = () => {
-    localStorage.setItem(ONBOARDING_KEY, 'true');
-    setIsOpen(false);
+    const unsub = authService.subscribe(user => {
+      const hasCompleted = user.hasCompletedTutorial || 
+        (user.uid && localStorage.getItem(`recetas_tutorial_completed_${user.uid}`) === 'true');
+
+      // Solo mostrar para cuentas nuevas que aún no hayan completado el tutorial
+      if (user.isNewUser && !hasCompleted) {
+        setInternalOpen(true);
+      } else {
+        setInternalOpen(false);
+      }
+    });
+
+    return () => unsub();
+  }, [propIsOpen]);
+
+  const handleFinish = async () => {
+    await authService.completeTutorial();
+    setInternalOpen(false);
+    if (propOnClose) propOnClose();
   };
 
-  if (!isOpen) return null;
+  const isVisible = propIsOpen !== undefined ? propIsOpen : internalOpen;
+  if (!isVisible) return null;
 
   const slides = [
     {
