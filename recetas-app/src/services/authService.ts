@@ -267,6 +267,11 @@ export const authService = {
   async loginWithGoogle(): Promise<UserProfile> {
     if (isFirebaseConfigured && auth) {
       const provider = new GoogleAuthProvider();
+      provider.addScope('profile');
+      provider.addScope('email');
+      provider.setCustomParameters({
+        prompt: 'select_account'
+      });
       const result = await signInWithPopup(auth, provider);
       const additional = getAdditionalUserInfo(result);
       const isNew = Boolean(

@@ -27,6 +27,14 @@ export const WelcomeAuthPage: React.FC = () => {
     if (code.includes('popup-closed-by-user')) {
       return 'Ventana de Google cerrada antes de completar el inicio de sesión.';
     }
+    if (
+      code.includes('missing-initial-state') || 
+      code.includes('sessionStorage') ||
+      err?.message?.includes('missing initial state') ||
+      err?.message?.includes('sessionStorage is inaccessible')
+    ) {
+      return 'El navegador bloqueó las cookies de terceros necesarias para la ventana de Google. Puedes habilitarlas en el icono del ojo/candado de la barra de direcciones o crear tu cuenta directamente con Correo y Contraseña.';
+    }
     return err?.message || 'Ocurrió un error inesperado al autenticar.';
   };
 

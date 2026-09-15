@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import type { FirebaseStorage } from 'firebase/storage';
-import { getAuth, browserLocalPersistence, setPersistence } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 
 const STORAGE_KEY = 'recetas_perfectas_firebase_config';
@@ -90,7 +90,6 @@ if (isFirebaseConfigured) {
 
     storage = getStorage(app);
     auth = getAuth(app);
-    setPersistence(auth, browserLocalPersistence).catch(() => {});
   } catch (error) {
     console.warn('Firebase no pudo inicializarse con la configuración dada, usando almacenamiento local:', error);
   }
