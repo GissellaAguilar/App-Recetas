@@ -6,45 +6,21 @@ const FOLLOWING_STORAGE_KEY = 'recetas_perfectas_following';
 const SAVED_RECIPES_STORAGE_KEY = 'recetas_perfectas_saved_recipes';
 const RATINGS_STORAGE_KEY = 'recetas_perfectas_ratings';
 
-// Perfiles semilla de otros cocineros de la comunidad
-export const COMMUNITY_CHEFS: UserProfile[] = [
-  {
-    uid: 'chef-mario',
-    displayName: 'Chef Mario Rossi',
-    email: 'mario.rossi@cucina.it',
-    photoURL: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=200&h=200&q=80',
-    bio: 'Chef italiano especializado en pastas frescas, risottos y repostería clásica europea.',
-    isProfilePrivate: false,
-    defaultRecipePublic: true,
-    followersCount: 1240,
-    followingCount: 89,
-    createdAt: '2023-05-10'
-  },
-  {
-    uid: 'chef-sofia',
-    displayName: 'Chef Sofía Repostería',
-    email: 'sofia@pasteleria.com',
-    photoURL: 'https://images.unsplash.com/photo-1583394293214-28ded15ee548?auto=format&fit=crop&w=200&h=200&q=80',
-    bio: 'Maestra pastelera. Especialista en tortas húmedas, ganaches y masas aireadas.',
-    isProfilePrivate: false,
-    defaultRecipePublic: true,
-    followersCount: 980,
-    followingCount: 110,
-    createdAt: '2023-07-14'
-  },
-  {
-    uid: 'chef-carlos',
-    displayName: 'Chef Carlos Verde',
-    email: 'carlos@greenkitchen.com',
-    photoURL: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
-    bio: 'Cocinero vegano y nutricionista. Recetas frescas, sustentables y llenas de color.',
-    isProfilePrivate: false,
-    defaultRecipePublic: true,
-    followersCount: 750,
-    followingCount: 65,
-    createdAt: '2023-09-02'
-  }
-];
+const SIMULATED_CHEFS = new Set([
+  'chef-mario',
+  'chef-sofia',
+  'chef-carlos',
+  'chef-marco',
+  'chef-valeria'
+]);
+
+const SIMULATED_SAVED = new Set([
+  'receta-pasta-carbonara',
+  'receta-torta-chocolate',
+  'receta-ensalada-quinoa',
+  'receta-risotto-champinones',
+  'receta-mojito-clasico'
+]);
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -78,7 +54,12 @@ export const socialService = {
 
   // --- SEGUIR / DEJAR DE SEGUIR ---
   getFollowingList(): string[] {
-    return loadJson<string[]>(FOLLOWING_STORAGE_KEY, ['chef-mario']);
+    const list = loadJson<string[]>(FOLLOWING_STORAGE_KEY, []);
+    const cleanList = list.filter(id => !SIMULATED_CHEFS.has(id));
+    if (cleanList.length !== list.length) {
+      saveJson(FOLLOWING_STORAGE_KEY, cleanList);
+    }
+    return cleanList;
   },
 
   getFollowingChefIds(): string[] {
@@ -109,7 +90,12 @@ export const socialService = {
 
   // --- RECETAS GUARDADAS (Bookmark de terceros) ---
   getSavedRecipeIds(): string[] {
-    return loadJson<string[]>(SAVED_RECIPES_STORAGE_KEY, ['receta-torta-chocolate']);
+    const saved = loadJson<string[]>(SAVED_RECIPES_STORAGE_KEY, []);
+    const cleanSaved = saved.filter(id => !SIMULATED_SAVED.has(id));
+    if (cleanSaved.length !== saved.length) {
+      saveJson(SAVED_RECIPES_STORAGE_KEY, cleanSaved);
+    }
+    return cleanSaved;
   },
 
   isRecipeSaved(recipeId: string): boolean {
@@ -198,15 +184,33 @@ export const socialService = {
     };
   },
 
-  // --- COCINEROS DE LA COMUNIDAD ---
+  // --- COCINEROS DE LA COMUNIDAD (Dinámicos a partir de recetas públicas reales) ---
   getCommunityChefs(): UserProfile[] {
-    return [...COMMUNITY_CHEFS];
+    const publicRecipes = recipeRepository.getPublicRecipes();
+    const authorsMap = new Map<string, UserProfile>();
+
+    publicRecipes.forEach(r => {
+      if (r.authorId && r.authorId !== 'usuario-local' && !authorsMap.has(r.authorId)) {
+        authorsMap.set(r.authorId, {
+          uid: r.authorId,
+          displayName: r.authorName || 'Chef',
+          photoURL: r.authorPhotoURL || '',
+          bio: '',
+          followersCount: 0,
+          followingCount: 0,
+          createdAt: r.createdAt || new Date().toISOString().split('T')[0]
+        });
+      }
+    });
+
+    return Array.from(authorsMap.values());
   },
 
   getChefById(uid: string): UserProfile | undefined {
     if (uid === authService.getCurrentUser().uid) {
       return authService.getCurrentUser();
     }
-    return COMMUNITY_CHEFS.find(c => c.uid === uid);
+    const list = this.getCommunityChefs();
+    return list.find(c => c.uid === uid);
   }
 };

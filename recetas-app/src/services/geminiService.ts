@@ -98,8 +98,7 @@ export const geminiService = {
     }
 
     if (!apiKey) {
-      // Simulación inteligente para pruebas sin API key configurada
-      return this.mockExtract();
+      throw new Error('No se encontró la clave de API de Gemini (VITE_GEMINI_API_KEY). Configúrala en tu archivo .env o en la configuración de la app.');
     }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
@@ -188,39 +187,8 @@ Responde ÚNICAMENTE con el bloque JSON sin backticks de markdown ni texto extra
         chefNotes: parsed.chefNotes || ''
       };
     } catch (err: any) {
-      console.warn('Fallo llamada real a Gemini, usando extracción de respaldo:', err.message);
-      // Si falla por red o token inválido, fallback gracioso
-      return this.mockExtract();
+      console.error('Fallo en la transcripción con Gemini:', err.message);
+      throw err;
     }
-  },
-
-  mockExtract(): ExtractedRecipeData {
-    return {
-      title: 'Receta Escaneada por IA',
-      prepTime: '00:35',
-      servings: '4',
-      category: 'Carnes',
-      difficulty: 2,
-      budget: 'Medio',
-      ingredientLists: [
-        {
-          portionName: 'Ingredientes Principales',
-          items: [
-            { name: 'Pechuga de pollo fileteada', amount: '500g' },
-            { name: 'Aceite de oliva virgen', amount: '2 cdas' },
-            { name: 'Ajo picado fino', amount: '2 dientes' },
-            { name: 'Pimienta y sal marina', amount: 'Al gusto' },
-            { name: 'Hierbas provenzales', amount: '1 cdta' }
-          ]
-        }
-      ],
-      instructions: [
-        'Limpiar y sazonar el ingrediente principal con sal, pimienta y ajo.',
-        'Calentar la sartén a fuego medio-alto con aceite de oliva.',
-        'Cocinar 4 a 5 minutos por lado hasta dorar uniformemente.',
-        'Dejar reposar 2 minutos antes de servir para preservar jugosidad.'
-      ],
-      chefNotes: 'Extracción por IA generada como demostración rápida. Puedes configurar tu propia Gemini API Key gratuita en Configuración.'
-    };
   }
 };

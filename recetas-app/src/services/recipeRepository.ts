@@ -1,5 +1,4 @@
 import type { Recipe } from '../types/recipe';
-import { INITIAL_RECIPES } from './seedData';
 import { normalizeRecipeForSave } from './recipeLogic';
 import { db, isFirebaseConfigured } from './firebase';
 import { 
@@ -22,32 +21,34 @@ function notifyListeners() {
   listeners.forEach(fn => fn());
 }
 
+const SIMULATED_RECIPE_IDS = new Set([
+  'receta-pasta-carbonara',
+  'receta-torta-chocolate',
+  'receta-ensalada-quinoa',
+  'receta-risotto-champinones',
+  'receta-mojito-clasico'
+]);
+
 /**
- * Carga inicial de recetas desde localStorage o datos semilla
+ * Carga inicial de recetas reales desde localStorage
  */
 function loadLocalRecipes(): Recipe[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_RECIPES));
-      return INITIAL_RECIPES;
+      return [];
     }
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      // Validar si las recetas tienen los campos de autor v2, si no los fusiona
-      return parsed.map((item: Recipe) => {
-        const seedMatch = INITIAL_RECIPES.find(s => s.id === item.id);
-        if (seedMatch && !item.authorName) {
-          return { ...seedMatch, ...item };
-        }
-        return item;
-      });
+    if (Array.isArray(parsed)) {
+      // Filtrar cualquier receta simulada previa
+      const realOnly = parsed.filter((r: Recipe) => !SIMULATED_RECIPE_IDS.has(r.id));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(realOnly));
+      return realOnly;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_RECIPES));
-    return INITIAL_RECIPES;
+    return [];
   } catch (err) {
-    console.warn('Error al leer de localStorage, usando datos semilla:', err);
-    return INITIAL_RECIPES;
+    console.warn('Error al leer de localStorage:', err);
+    return [];
   }
 }
 

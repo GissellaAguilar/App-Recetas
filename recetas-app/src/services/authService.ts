@@ -13,23 +13,29 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 const USER_STORAGE_KEY = 'recetas_perfectas_user_profile';
 
 const DEFAULT_USER: UserProfile = {
-  uid: 'usuario-gissella',
-  displayName: 'Gissella Aguilar',
-  email: 'gissella@recetasperfectas.com',
-  photoURL: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
-  bio: 'Apasionada por la cocina casera, la pastelería artesanal y los ingredientes frescos.',
+  uid: 'usuario-local',
+  displayName: 'Mi Perfil de Cocinero',
+  email: '',
+  photoURL: '',
+  bio: '',
   isProfilePrivate: false,
   defaultRecipePublic: true,
-  followersCount: 142,
-  followingCount: 38,
-  createdAt: '2024-01-15'
+  followersCount: 0,
+  followingCount: 0,
+  createdAt: new Date().toISOString().split('T')[0]
 };
 
 function loadStoredUser(): UserProfile {
   try {
     const raw = localStorage.getItem(USER_STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      // Limpiar perfil simulado previo
+      if (parsed && parsed.email === 'gissella@recetasperfectas.com') {
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(DEFAULT_USER));
+        return DEFAULT_USER;
+      }
+      return parsed;
     }
   } catch (err) {
     console.warn('Error leyendo perfil de usuario local:', err);
