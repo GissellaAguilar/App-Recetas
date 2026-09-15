@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 
 const STORAGE_KEY = 'recetas_perfectas_data';
+const DRAFTS_KEY = 'recetas_perfectas_drafts';
 
 type Listener = () => void;
 const listeners: Set<Listener> = new Set();
@@ -33,7 +34,14 @@ function loadLocalRecipes(): Recipe[] {
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      // Validar si las recetas tienen los campos de autor v2, si no los fusiona
+      return parsed.map((item: Recipe) => {
+        const seedMatch = INITIAL_RECIPES.find(s => s.id === item.id);
+        if (seedMatch && !item.authorName) {
+          return { ...seedMatch, ...item };
+        }
+        return item;
+      });
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_RECIPES));
     return INITIAL_RECIPES;
@@ -43,7 +51,18 @@ function loadLocalRecipes(): Recipe[] {
   }
 }
 
+function loadLocalDrafts(): Recipe[] {
+  try {
+    const raw = localStorage.getItem(DRAFTS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (err) {
+    console.warn('Error al leer borradores de localStorage:', err);
+    return [];
+  }
+}
+
 let inMemoryRecipes: Recipe[] = loadLocalRecipes();
+let inMemoryDrafts: Recipe[] = loadLocalDrafts();
 
 function persistLocalRecipes(recipes: Recipe[]) {
   inMemoryRecipes = recipes;
@@ -51,6 +70,16 @@ function persistLocalRecipes(recipes: Recipe[]) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(recipes));
   } catch (err) {
     console.error('Error al guardar en localStorage:', err);
+  }
+  notifyListeners();
+}
+
+function persistLocalDrafts(drafts: Recipe[]) {
+  inMemoryDrafts = drafts;
+  try {
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+  } catch (err) {
+    console.error('Error al guardar borradores:', err);
   }
   notifyListeners();
 }
@@ -74,10 +103,97 @@ export const recipeRepository = {
   },
 
   /**
-   * Obtiene una receta por su id
+   * Obtiene recetas públicas del ecosistema
+   */
+  getPublicRecipes(): Recipe[] {
+    return inMemoryRecipes.filter(r => r.isPublic !== false && !r.isDraft);
+  },
+
+  /**
+   * Obtiene recetas creadas por un usuario determinado
+   */
+  getByAuthor(authorId: string): Recipe[] {
+    return inMemoryRecipes.filter(r => (r.authorId === authorId || r.userId === authorId) && !r.isDraft);
+  },
+
+  /**
+   * Obtiene recetas guardadas de otros autores
+   */
+  getSavedRecipes(savedIds: string[]): Recipe[] {
+    const set = new Set(savedIds);
+    return inMemoryRecipes.filter(r => set.has(r.id));
+  },
+
+  /**
+   * Obtiene borradores activos
+   */
+  getDrafts(userId?: string): Recipe[] {
+    if (!userId) return [...inMemoryDrafts];
+    return inMemoryDrafts.filter(d => !d.userId || d.userId === userId);
+  },
+
+  /**
+   * Guarda un borrador
+   */
+  saveDraft(draftData: Partial<Recipe>): Recipe {
+    const id = draftData.id || `draft-${Date.now()}`;
+    const draft: Recipe = {
+      id,
+      title: draftData.title || 'Borrador sin título',
+      imageUrl: draftData.imageUrl || '',
+      prepTime: draftData.prepTime || '00:15',
+      servings: draftData.servings || '2',
+      budget: draftData.budget || 'Bajo',
+      difficulty: draftData.difficulty || 1,
+      rating: 5,
+      ratingAverage: 5,
+      ratingsCount: 0,
+      savedCount: 0,
+      category: draftData.category || 'Carnes',
+      tags: draftData.tags || [],
+      isFavorite: false,
+      isPublic: false,
+      isDraft: true,
+      userId: draftData.userId || 'usuario-local',
+      authorId: draftData.authorId || 'usuario-local',
+      authorName: draftData.authorName || 'Tú',
+      authorPhotoURL: draftData.authorPhotoURL || '',
+      views: 0,
+      ingredientLists: draftData.ingredientLists || [{ portionName: 'Ingredientes', items: [] }],
+      instructions: draftData.instructions || [],
+      chefNotes: draftData.chefNotes || '',
+      sourceUrl: draftData.sourceUrl || '',
+      createdAt: draftData.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const existingIdx = inMemoryDrafts.findIndex(d => d.id === id);
+    let updated: Recipe[];
+    if (existingIdx >= 0) {
+      updated = inMemoryDrafts.map(d => d.id === id ? draft : d);
+    } else {
+      updated = [draft, ...inMemoryDrafts];
+    }
+    persistLocalDrafts(updated);
+    return draft;
+  },
+
+  /**
+   * Elimina un borrador
+   */
+  deleteDraft(id: string): boolean {
+    const updated = inMemoryDrafts.filter(d => d.id !== id);
+    persistLocalDrafts(updated);
+    return true;
+  },
+
+  /**
+   * Obtiene una receta por su id (busca en recetas y borradores)
    */
   getById(id: string): Recipe | undefined {
-    return inMemoryRecipes.find(r => String(r.id) === String(id));
+    const found = inMemoryRecipes.find(r => String(r.id) === String(id));
+    if (found) return found;
+    return inMemoryDrafts.find(d => String(d.id) === String(id));
   },
 
   /**
@@ -88,7 +204,7 @@ export const recipeRepository = {
   },
 
   /**
-   * Alterna el estado de favorito de una receta (Regla 3.3.1)
+   * Alterna el estado de favorito de una receta
    */
   async toggleFavorite(id: string): Promise<boolean> {
     const recipe = inMemoryRecipes.find(r => String(r.id) === String(id));
@@ -113,7 +229,7 @@ export const recipeRepository = {
   },
 
   /**
-   * Incrementa el contador de vistas al abrir el detalle (Regla 3.1 & 4.4)
+   * Incrementa el contador de vistas al abrir el detalle
    */
   async incrementViews(id: string): Promise<number> {
     let newViews = 0;
@@ -145,8 +261,13 @@ export const recipeRepository = {
     const existing = recipeData.id ? this.getById(recipeData.id) : undefined;
     const normalized = normalizeRecipeForSave(recipeData, existing);
 
+    // Si era un borrador que ahora se publica/guarda, eliminarlo de borradores
+    if (normalized.id && inMemoryDrafts.some(d => d.id === normalized.id)) {
+      this.deleteDraft(normalized.id);
+    }
+
     let updatedList: Recipe[];
-    if (existing) {
+    if (existing && inMemoryRecipes.some(r => r.id === normalized.id)) {
       updatedList = inMemoryRecipes.map(r => 
         String(r.id) === String(normalized.id) ? normalized : r
       );
@@ -168,11 +289,32 @@ export const recipeRepository = {
   },
 
   /**
+   * Actualiza los datos de valoración de una receta
+   */
+  updateRating(recipeId: string, ratingAverage: number, ratingsCount: number) {
+    const updated = inMemoryRecipes.map(r => 
+      r.id === recipeId ? { ...r, ratingAverage, ratingsCount } : r
+    );
+    persistLocalRecipes(updated);
+  },
+
+  /**
+   * Actualiza el conteo de guardados
+   */
+  updateSavedCount(recipeId: string, delta: number) {
+    const updated = inMemoryRecipes.map(r => 
+      r.id === recipeId ? { ...r, savedCount: Math.max(0, (r.savedCount || 0) + delta) } : r
+    );
+    persistLocalRecipes(updated);
+  },
+
+  /**
    * Elimina una receta del catálogo
    */
   async delete(id: string): Promise<boolean> {
     const updated = inMemoryRecipes.filter(r => String(r.id) !== String(id));
     persistLocalRecipes(updated);
+    this.deleteDraft(id);
 
     if (isFirebaseConfigured && db) {
       try {
@@ -187,7 +329,7 @@ export const recipeRepository = {
   },
 
   /**
-   * Carga / sincroniza desde Firestore si está disponible
+   * Sincroniza desde Firestore si está disponible
    */
   async syncWithCloud(): Promise<void> {
     if (!isFirebaseConfigured || !db) return;

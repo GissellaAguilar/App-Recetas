@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useHistory } from 'react-router-dom';
 import { HeaderNav } from '../components/HeaderNav';
+import { ExportModal } from '../components/ExportModal';
+import { ShoppingListModal } from '../components/ShoppingListModal';
 import { recipeRepository } from '../services/recipeRepository';
+import { socialService } from '../services/socialService';
+import { shoppingListService } from '../services/shoppingListService';
+import { authService } from '../services/authService';
 import type { Recipe } from '../types/recipe';
 
 export const RecipeDetailPage: React.FC = () => {
@@ -9,24 +14,41 @@ export const RecipeDetailPage: React.FC = () => {
   const history = useHistory();
   const [recipe, setRecipe] = useState<Recipe | undefined>(recipeRepository.getById(id));
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+  const [userRating, setUserRating] = useState<number>(0);
+  const [isFollowingAuthor, setIsFollowingAuthor] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isShoppingOpen, setIsShoppingOpen] = useState(false);
+  const [shoppingAddedNotice, setShoppingAddedNotice] = useState(false);
+  const [expandedInstructions, setExpandedInstructions] = useState<Record<number, boolean>>({});
+
+  const currentUser = authService.getCurrentUser();
+
+  const loadData = () => {
+    if (!id) return;
+    const current = recipeRepository.getById(id);
+    setRecipe(current);
+    setIsSaved(socialService.isRecipeSaved(id));
+    setUserRating(socialService.getUserRatingForRecipe(id) || 0);
+    if (current?.authorId) {
+      setIsFollowingAuthor(socialService.isFollowing(current.authorId));
+    }
+  };
 
   useEffect(() => {
     if (id) {
-      const current = recipeRepository.getById(id);
-      setRecipe(current);
-      // Incrementa views al abrir la receta (Regla de negocio 3.1 / 4.4)
+      loadData();
       recipeRepository.incrementViews(id);
     }
   }, [id]);
 
   useEffect(() => {
-    const update = () => {
-      if (id) {
-        setRecipe(recipeRepository.getById(id));
-      }
+    const unsubRepo = recipeRepository.subscribe(loadData);
+    const unsubSocial = socialService.subscribe(loadData);
+    return () => {
+      unsubRepo();
+      unsubSocial();
     };
-    const unsubscribe = recipeRepository.subscribe(update);
-    return () => unsubscribe();
   }, [id]);
 
   if (!recipe) {
@@ -58,8 +80,48 @@ export const RecipeDetailPage: React.FC = () => {
     await recipeRepository.toggleFavorite(recipe.id);
   };
 
+  const handleToggleSave = () => {
+    const saved = socialService.toggleSaveRecipe(recipe.id);
+    setIsSaved(saved);
+    recipeRepository.updateSavedCount(recipe.id, saved ? 1 : -1);
+  };
+
+  const handleRate = async (stars: number) => {
+    setUserRating(stars);
+    const updatedStats = await socialService.rateRecipe(
+      recipe.id,
+      stars,
+      recipe.ratingAverage || recipe.rating || 5,
+      recipe.ratingsCount || 1
+    );
+    recipeRepository.updateRating(recipe.id, updatedStats.ratingAverage, updatedStats.ratingsCount);
+  };
+
+  const handleToggleFollowAuthor = () => {
+    if (!recipe.authorId) return;
+    const following = socialService.toggleFollowChef(recipe.authorId);
+    setIsFollowingAuthor(following);
+  };
+
+  const handleAddToShoppingList = () => {
+    const count = shoppingListService.addIngredientsFromRecipe(recipe);
+    if (count > 0) {
+      setShoppingAddedNotice(true);
+      setTimeout(() => setShoppingAddedNotice(false), 3000);
+    }
+  };
+
+  const toggleInstructionExpand = (idx: number) => {
+    setExpandedInstructions(prev => ({
+      ...prev,
+      [idx]: !prev[idx]
+    }));
+  };
+
+  const isOwner = recipe.authorId === currentUser.uid || recipe.userId === currentUser.uid || recipe.authorId === 'usuario-local' || recipe.userId === 'usuario-local';
+
   return (
-    <div className="app-container">
+    <div className="app-container" style={{ paddingBottom: '90px' }}>
       <HeaderNav />
 
       <main className="main-content">
@@ -72,50 +134,110 @@ export const RecipeDetailPage: React.FC = () => {
             Volver
           </button>
 
-          <div style={{ display: 'flex', gap: '0.65rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {/* Guardar / Bookmark */}
+            <button
+              className="btn-outline"
+              onClick={handleToggleSave}
+              title={isSaved ? 'Guardada en mis colecciones' : 'Guardar receta'}
+              style={{
+                borderColor: isSaved ? 'var(--color-primary, #e5a93b)' : 'inherit',
+                color: isSaved ? 'var(--color-primary, #e5a93b)' : 'inherit',
+                background: isSaved ? 'rgba(229, 169, 59, 0.1)' : 'transparent'
+              }}
+            >
+              <span>{isSaved ? '🔖 Guardada' : '🔖 Guardar'}</span>
+              {recipe.savedCount ? <span style={{ opacity: 0.8 }}>({recipe.savedCount})</span> : null}
+            </button>
+
+            {/* Favorito Corazón */}
             <button
               className="btn-outline"
               onClick={handleToggleFavorite}
               title={recipe.isFavorite ? 'En favoritos' : 'Añadir a favoritos'}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill={recipe.isFavorite ? '#C2410C' : 'none'} stroke={recipe.isFavorite ? '#C2410C' : 'currentColor'} strokeWidth="2">
-                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
               </svg>
-              {recipe.isFavorite ? 'Favorita' : 'Favorito'}
             </button>
 
+            {/* Compartir */}
             <button
               className="btn-outline"
-              onClick={() => history.push(`/receta/editar/${recipe.id}`)}
+              onClick={() => setIsExportOpen(true)}
+              title="Compartir o exportar"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
-              </svg>
-              Editar Receta
+              📤 Compartir
             </button>
 
-            <button
-              className="btn-outline"
-              style={{ color: 'var(--danger)', borderColor: 'var(--border-color)' }}
-              onClick={() => setShowDeleteConfirm(true)}
-              title="Eliminar receta"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="3 6 5 6 21 6" />
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-              </svg>
-            </button>
+            {/* Editar solo si es autor */}
+            {isOwner && (
+              <button
+                className="btn-outline"
+                onClick={() => history.push(`/receta/editar/${recipe.id}`)}
+              >
+                ✏️ Editar
+              </button>
+            )}
+
+            {/* Eliminar si es autor */}
+            {isOwner && (
+              <button
+                className="btn-outline"
+                style={{ color: 'var(--danger)', borderColor: 'var(--border-color)' }}
+                onClick={() => setShowDeleteConfirm(true)}
+                title="Eliminar receta"
+              >
+                🗑
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Notificación de ingredientes agregados */}
+        {shoppingAddedNotice && (
+          <div
+            style={{
+              padding: '12px 18px',
+              borderRadius: '14px',
+              background: 'rgba(34, 197, 94, 0.15)',
+              border: '1px solid #22c55e',
+              color: '#22c55e',
+              fontWeight: 'bold',
+              margin: '12px 0',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}
+          >
+            <span>✓ ¡Ingredientes añadidos a tu Lista de Compras!</span>
+            <button
+              type="button"
+              onClick={() => setIsShoppingOpen(true)}
+              style={{
+                background: '#22c55e',
+                color: '#fff',
+                border: 'none',
+                padding: '6px 12px',
+                borderRadius: '10px',
+                cursor: 'pointer',
+                fontWeight: 'bold',
+                fontSize: '0.85rem'
+              }}
+            >
+              Ver Lista
+            </button>
+          </div>
+        )}
 
         {/* Modal de confirmación de eliminación */}
         {showDeleteConfirm && (
           <div className="theme-modal-backdrop" onClick={() => setShowDeleteConfirm(false)}>
             <div className="theme-modal-box" onClick={(e) => e.stopPropagation()}>
-              <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.25rem', marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+              <h3 style={{ fontSize: '1.25rem', marginBottom: '0.75rem' }}>
                 ¿Eliminar receta?
               </h3>
-              <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
+              <p style={{ fontSize: '0.92rem', opacity: 0.8, marginBottom: '1.5rem' }}>
                 Esta acción eliminará "{recipe.title}" de tu recetario. No se puede deshacer.
               </p>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
@@ -127,6 +249,61 @@ export const RecipeDetailPage: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Tarjeta de Autor / Comunidad */}
+        {recipe.authorName && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '12px 16px',
+              borderRadius: '18px',
+              background: 'rgba(150,150,150,0.08)',
+              marginBottom: '18px'
+            }}
+          >
+            <div
+              style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              onClick={() => recipe.authorId && recipe.authorId !== 'usuario-local' && history.push(`/perfil/${recipe.authorId}`)}
+            >
+              {recipe.authorPhotoURL ? (
+                <img
+                  src={recipe.authorPhotoURL}
+                  alt={recipe.authorName}
+                  style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }}
+                />
+              ) : (
+                <div style={{ fontSize: '1.8rem' }}>👨‍🍳</div>
+              )}
+              <div>
+                <div style={{ fontWeight: 'bold', fontSize: '0.95rem' }}>{recipe.authorName}</div>
+                <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>
+                  {recipe.isPublic !== false ? 'Receta Pública' : 'Receta Privada'}
+                </div>
+              </div>
+            </div>
+
+            {recipe.authorId && recipe.authorId !== currentUser.uid && recipe.authorId !== 'usuario-local' && (
+              <button
+                type="button"
+                onClick={handleToggleFollowAuthor}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '12px',
+                  border: isFollowingAuthor ? '1px solid rgba(150,150,150,0.4)' : 'none',
+                  background: isFollowingAuthor ? 'transparent' : 'var(--color-primary, #e5a93b)',
+                  color: isFollowingAuthor ? 'inherit' : '#fff',
+                  fontWeight: 'bold',
+                  fontSize: '0.8rem',
+                  cursor: 'pointer'
+                }}
+              >
+                {isFollowingAuthor ? '✓ Siguiendo' : '+ Seguir'}
+              </button>
+            )}
           </div>
         )}
 
@@ -164,23 +341,16 @@ export const RecipeDetailPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Calificación */}
+            {/* Calificación Comunidad */}
             <div className="info-stat-block">
-              <span className="info-stat-label">Calificación</span>
+              <span className="info-stat-label">Comunidad</span>
               <div className="info-stat-value" style={{ color: 'var(--star-color)' }}>
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <svg
-                    key={i}
-                    width="22"
-                    height="22"
-                    viewBox="0 0 24 24"
-                    fill={i < (recipe.rating || 5) ? 'var(--star-color)' : 'none'}
-                    stroke="var(--star-color)"
-                    strokeWidth="1.5"
-                  >
-                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                  </svg>
-                ))}
+                <span style={{ fontWeight: 'bold', fontSize: '1rem', marginRight: '6px' }}>
+                  ★ {recipe.ratingAverage ? recipe.ratingAverage.toFixed(1) : (recipe.rating || 5)}
+                </span>
+                <span style={{ fontSize: '0.8rem', opacity: 0.7 }}>
+                  ({recipe.ratingsCount || 1})
+                </span>
               </div>
             </div>
 
@@ -224,7 +394,7 @@ export const RecipeDetailPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Título de la Receta */}
+        {/* Título de la Receta y Enlace de Fuente */}
         <section className="detail-title-section">
           <h1 className="detail-main-title">{recipe.title}</h1>
           <div className="detail-pub-date">
@@ -244,13 +414,83 @@ export const RecipeDetailPage: React.FC = () => {
               </>
             )}
           </div>
+
+          {recipe.sourceUrl && (
+            <div style={{ marginTop: '8px' }}>
+              <a
+                href={recipe.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'var(--color-primary, #e5a93b)', fontSize: '0.85rem', textDecoration: 'underline' }}
+              >
+                🔗 Fuente original: {recipe.sourceUrl}
+              </a>
+            </div>
+          )}
         </section>
+
+        {/* Fila de Valoración Interactiva */}
+        <div
+          style={{
+            margin: '20px 0',
+            padding: '16px',
+            borderRadius: '16px',
+            background: 'rgba(150,150,150,0.06)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '8px'
+          }}
+        >
+          <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>
+            {userRating > 0 ? `Tu valoración: ${userRating} estrellas` : '¿Probaste esta receta? Califícala:'}
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            {[1, 2, 3, 4, 5].map(star => (
+              <button
+                key={star}
+                type="button"
+                onClick={() => handleRate(star)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  fontSize: '1.8rem',
+                  cursor: 'pointer',
+                  color: star <= (userRating || recipe.ratingAverage || 5) ? '#e5a93b' : '#94a3b8',
+                  transition: 'transform 0.15s'
+                }}
+                title={`Valorar con ${star} estrellas`}
+              >
+                ★
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Columnas: Ingredientes e Instrucciones */}
         <section className="detail-columns-grid">
           {/* Columna Ingredientes */}
           <div>
-            <h3 className="col-heading">Ingredientes</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 className="col-heading" style={{ margin: 0 }}>Ingredientes</h3>
+              <button
+                type="button"
+                onClick={handleAddToShoppingList}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '12px',
+                  border: 'none',
+                  background: 'rgba(229, 169, 59, 0.15)',
+                  color: 'var(--color-primary, #e5a93b)',
+                  fontWeight: 'bold',
+                  fontSize: '0.8rem',
+                  cursor: 'pointer'
+                }}
+              >
+                + A lista de compras
+              </button>
+            </div>
+
             {recipe.ingredientLists && recipe.ingredientLists.length > 0 ? (
               recipe.ingredientLists.map((list, idx) => (
                 <div key={idx} style={{ marginBottom: '1.5rem' }}>
@@ -272,17 +512,44 @@ export const RecipeDetailPage: React.FC = () => {
             )}
           </div>
 
-          {/* Columna Instrucciones */}
+          {/* Columna Instrucciones con truncamiento si son extensas */}
           <div>
             <h3 className="col-heading">Instrucciones</h3>
             {recipe.instructions && recipe.instructions.length > 0 ? (
               <ol className="instructions-list">
-                {recipe.instructions.map((step, idx) => (
-                  <li key={idx} className="instruction-item">
-                    <span className="step-badge">{idx + 1}</span>
-                    <span>{step}</span>
-                  </li>
-                ))}
+                {recipe.instructions.map((step, idx) => {
+                  const isLong = step.length > 180;
+                  const isExpanded = Boolean(expandedInstructions[idx]);
+                  const displayText = isLong && !isExpanded ? step.substring(0, 160) + '...' : step;
+
+                  return (
+                    <li key={idx} className="instruction-item" style={{ alignItems: 'flex-start' }}>
+                      <span className="step-badge">{idx + 1}</span>
+                      <div style={{ flex: 1 }}>
+                        <span>{displayText}</span>
+                        {isLong && (
+                          <button
+                            type="button"
+                            onClick={() => toggleInstructionExpand(idx)}
+                            style={{
+                              display: 'inline-block',
+                              marginLeft: '6px',
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--color-primary, #e5a93b)',
+                              fontSize: '0.85rem',
+                              fontWeight: 'bold',
+                              cursor: 'pointer',
+                              padding: 0
+                            }}
+                          >
+                            {isExpanded ? 'Ver menos' : 'Ver más...'}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
             ) : (
               <p style={{ color: 'var(--text-muted)' }}>No se registraron pasos de preparación.</p>
@@ -298,6 +565,18 @@ export const RecipeDetailPage: React.FC = () => {
           </section>
         )}
       </main>
+
+      {/* Modales */}
+      <ExportModal
+        recipe={recipe}
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+      />
+
+      <ShoppingListModal
+        isOpen={isShoppingOpen}
+        onClose={() => setIsShoppingOpen(false)}
+      />
     </div>
   );
 };

@@ -109,3 +109,22 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+@media print {
+  nav, .bottom-navbar, button, .no-print, [role="dialog"], .action-buttons-footer {
+    display: none !important;
+  }
+
+  body, #root {
+    background: #ffffff !important;
+    color: #000000 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .recipe-detail-container {
+    padding: 0 !important;
+  }
+}

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useHistory, useParams } from 'react-router-dom';
+import { useHistory, useParams, useLocation } from 'react-router-dom';
 import { recipeRepository } from '../services/recipeRepository';
+import { authService } from '../services/authService';
+import { geminiService } from '../services/geminiService';
 import { takeOrPickPhoto } from '../services/imageService';
 import { validateRecipeTitle } from '../services/recipeLogic';
 import { DigitalClockPicker } from '../components/DigitalClockPicker';
@@ -33,8 +35,11 @@ const UNIT_OPTIONS = [
 
 export const RecipeFormPage: React.FC = () => {
   const history = useHistory();
+  const location = useLocation();
   const { id } = useParams<{ id?: string }>();
   const isEditing = Boolean(id);
+
+  const currentUser = authService.getCurrentUser();
 
   const [title, setTitle] = useState('');
   const [imageUrl, setImageUrl] = useState('');
@@ -43,10 +48,12 @@ export const RecipeFormPage: React.FC = () => {
 
   const [difficulty, setDifficulty] = useState<number>(2);
   const [rating, setRating] = useState<number>(5);
-  const [prepTime, setPrepTime] = useState<string>('0:25');
+  const [prepTime, setPrepTime] = useState<string>('00:25');
   const [servings, setServings] = useState<string>('4');
   const [budget, setBudget] = useState<BudgetLevel>('Medio');
   const [category, setCategory] = useState<Category>('Otro');
+  const [isPublic, setIsPublic] = useState<boolean>(currentUser.defaultRecipePublic ?? true);
+  const [sourceUrl, setSourceUrl] = useState<string>('');
 
   // Ingredientes estructurados
   const [ingredientLists, setIngredientLists] = useState<IngredientList[]>([
@@ -59,7 +66,10 @@ export const RecipeFormPage: React.FC = () => {
   const [chefNotes, setChefNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
+  const [showExitModal, setShowExitModal] = useState(false);
 
+  // Carga de datos si es edición
   useEffect(() => {
     if (id) {
       const existing = recipeRepository.getById(id);
@@ -68,11 +78,13 @@ export const RecipeFormPage: React.FC = () => {
         setImageUrl(existing.imageUrl || '');
         setDifficulty(existing.difficulty || 2);
         setRating(existing.rating || 5);
-        setPrepTime(existing.prepTime && existing.prepTime.includes(':') ? existing.prepTime : '0:30');
+        setPrepTime(existing.prepTime && existing.prepTime.includes(':') ? existing.prepTime : '00:30');
         setServings(existing.servings ? existing.servings.replace(/[^0-9]/g, '') || '4' : '4');
         setBudget(existing.budget || 'Medio');
         setCategory(existing.category || 'Otro');
-        
+        setIsPublic(existing.isPublic ?? true);
+        setSourceUrl(existing.sourceUrl || '');
+
         if (existing.ingredientLists && existing.ingredientLists.length > 0) {
           const mappedLists = existing.ingredientLists.map(list => ({
             ...list,
@@ -113,7 +125,15 @@ export const RecipeFormPage: React.FC = () => {
     }
   }, [id]);
 
-  // Captura y recorte de fotos
+  // Si viene con ?mode=scan en query params
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('mode') === 'scan' && !isEditing) {
+      handleScanWithAI();
+    }
+  }, [location.search]);
+
+  // Captura y recorte de foto para la receta
   const handleCapturePhoto = async () => {
     try {
       const photoDataUrl = await takeOrPickPhoto();
@@ -126,323 +146,495 @@ export const RecipeFormPage: React.FC = () => {
     }
   };
 
-  const handleEditCurrentPhoto = () => {
-    if (imageUrl) {
-      setPendingCropImage(imageUrl);
-      setIsCropperOpen(true);
-    }
-  };
-
-  const handleConfirmCroppedPhoto = (croppedDataUrl: string) => {
-    setImageUrl(croppedDataUrl);
-    setPendingCropImage(null);
+  const handleConfirmCroppedPhoto = (croppedBase64: string) => {
+    setImageUrl(croppedBase64);
     setIsCropperOpen(false);
+    setPendingCropImage(null);
   };
 
-  // Manejo de Ingredientes
-  const addIngredientItem = (listIndex: number) => {
-    const updated = [...ingredientLists];
-    updated[listIndex].items.push({ name: '', amount: '', unit: 'g' });
-    setIngredientLists(updated);
-  };
+  // Escaneo de receta con Gemini Vision
+  const handleScanWithAI = async () => {
+    try {
+      const photoDataUrl = await takeOrPickPhoto();
+      if (!photoDataUrl) return;
 
-  const updateIngredientName = (listIndex: number, itemIndex: number, rawVal: string) => {
-    const lettersOnly = rawVal.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '');
-    const updated = [...ingredientLists];
-    updated[listIndex].items[itemIndex].name = lettersOnly;
-    setIngredientLists(updated);
-  };
+      setIsScanning(true);
+      setImageUrl(photoDataUrl);
 
-  const updateIngredientAmount = (listIndex: number, itemIndex: number, rawVal: string) => {
-    const numbersOnly = rawVal.replace(/[^0-9.,]/g, '');
-    const updated = [...ingredientLists];
-    updated[listIndex].items[itemIndex].amount = numbersOnly;
-    setIngredientLists(updated);
-  };
+      const extracted = await geminiService.transcribeRecipeImage(photoDataUrl);
 
-  const updateIngredientUnit = (listIndex: number, itemIndex: number, unitVal: string) => {
-    const updated = [...ingredientLists];
-    updated[listIndex].items[itemIndex].unit = unitVal;
-    if (unitVal === 'al gusto') {
-      updated[listIndex].items[itemIndex].amount = '';
+      if (extracted.title) setTitle(extracted.title);
+      if (extracted.prepTime) setPrepTime(extracted.prepTime);
+      if (extracted.servings) setServings(extracted.servings);
+      if (extracted.category) setCategory(extracted.category as Category);
+      if (extracted.difficulty) setDifficulty(extracted.difficulty);
+      if (extracted.budget) setBudget(extracted.budget);
+      if (extracted.chefNotes) setChefNotes(extracted.chefNotes);
+
+      if (extracted.ingredientLists && extracted.ingredientLists.length > 0) {
+        setIngredientLists(extracted.ingredientLists.map(g => ({
+          portionName: g.portionName || 'Ingredientes',
+          items: g.items.map(it => {
+            const match = it.amount.match(/^([0-9.,]+)\s*(.*)$/);
+            return {
+              name: it.name,
+              amount: match ? match[1] : it.amount,
+              unit: match ? (match[2] || 'g') : 'g'
+            };
+          })
+        })));
+      }
+
+      if (extracted.instructions && extracted.instructions.length > 0) {
+        setInstructions(extracted.instructions);
+      }
+    } catch (err: any) {
+      console.error('Error al escanear con IA:', err);
+      alert('No se pudo transcribir la imagen con IA: ' + err.message);
+    } finally {
+      setIsScanning(false);
     }
-    setIngredientLists(updated);
   };
 
-  const removeIngredientItem = (listIndex: number, itemIndex: number) => {
-    const updated = [...ingredientLists];
-    updated[listIndex].items.splice(itemIndex, 1);
-    setIngredientLists(updated);
-  };
-
-  const addIngredientSection = () => {
-    setIngredientLists([
-      ...ingredientLists,
-      { portionName: `Variante ${ingredientLists.length + 1}`, items: [{ name: '', amount: '', unit: 'g' }] }
+  // Manejadores de listas de ingredientes
+  const addPortionGroup = () => {
+    setIngredientLists(prev => [
+      ...prev,
+      {
+        portionName: `Grupo ${prev.length + 1}`,
+        items: [{ name: '', amount: '', unit: 'g' }]
+      }
     ]);
   };
 
-  // Manejo de Instrucciones
+  const removePortionGroup = (listIdx: number) => {
+    if (ingredientLists.length <= 1) return;
+    setIngredientLists(prev => prev.filter((_, idx) => idx !== listIdx));
+  };
+
+  const updatePortionName = (listIdx: number, newName: string) => {
+    setIngredientLists(prev => {
+      const copy = [...prev];
+      copy[listIdx].portionName = newName;
+      return copy;
+    });
+  };
+
+  const addIngredientItem = (listIdx: number) => {
+    setIngredientLists(prev => {
+      const copy = [...prev];
+      copy[listIdx].items.push({ name: '', amount: '', unit: 'g' });
+      return copy;
+    });
+  };
+
+  const removeIngredientItem = (listIdx: number, itemIdx: number) => {
+    setIngredientLists(prev => {
+      const copy = [...prev];
+      copy[listIdx].items = copy[listIdx].items.filter((_, idx) => idx !== itemIdx);
+      return copy;
+    });
+  };
+
+  const updateIngredientItem = (
+    listIdx: number,
+    itemIdx: number,
+    field: 'name' | 'amount' | 'unit',
+    value: string
+  ) => {
+    setIngredientLists(prev => {
+      const copy = [...prev];
+      copy[listIdx].items[itemIdx] = {
+        ...copy[listIdx].items[itemIdx],
+        [field]: value
+      };
+      return copy;
+    });
+  };
+
+  // Manejadores de instrucciones
   const addInstructionStep = () => {
-    setInstructions([...instructions, '']);
+    setInstructions(prev => [...prev, '']);
   };
 
-  const updateInstructionStep = (index: number, text: string) => {
-    const updated = [...instructions];
-    updated[index] = text;
-    setInstructions(updated);
+  const updateInstructionStep = (idx: number, text: string) => {
+    setInstructions(prev => {
+      const copy = [...prev];
+      copy[idx] = text;
+      return copy;
+    });
   };
 
-  const removeInstructionStep = (index: number) => {
-    const updated = [...instructions];
-    updated.splice(index, 1);
-    setInstructions(updated);
+  const removeInstructionStep = (idx: number) => {
+    if (instructions.length <= 1) return;
+    setInstructions(prev => prev.filter((_, i) => i !== idx));
   };
 
-  // Guardar Receta
-  const handleSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  // Cancelar con confirmación de borrador
+  const handleCancelClick = () => {
+    const hasData = title.trim() || instructions.some(i => i.trim()) || ingredientLists.some(g => g.items.some(it => it.name.trim()));
+    if (hasData && !isEditing) {
+      setShowExitModal(true);
+    } else {
+      history.push(id ? `/receta/${id}` : '/');
+    }
+  };
 
-    if (!validateRecipeTitle(title)) {
-      setErrorMessage('El nombre de la receta es obligatorio y no puede estar en blanco.');
+  const handleSaveAsDraft = () => {
+    const payload: Partial<Recipe> = {
+      id: id || `draft-${Date.now()}`,
+      title: title.trim() || 'Borrador sin título',
+      imageUrl,
+      prepTime,
+      servings,
+      budget,
+      difficulty,
+      rating,
+      category,
+      isPublic: false,
+      isDraft: true,
+      sourceUrl,
+      ingredientLists: ingredientLists.map(list => ({
+        portionName: list.portionName,
+        items: list.items.map(it => ({
+          name: it.name,
+          amount: it.amount ? `${it.amount} ${it.unit || ''}`.trim() : (it.unit || '')
+        }))
+      })),
+      instructions: instructions.filter(i => i.trim()),
+      chefNotes,
+      userId: currentUser.uid,
+      authorId: currentUser.uid,
+      authorName: currentUser.displayName,
+      authorPhotoURL: currentUser.photoURL
+    };
+
+    recipeRepository.saveDraft(payload);
+    setShowExitModal(false);
+    history.push('/recetas');
+  };
+
+  // Guardar receta final
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+
+    const isValid = validateRecipeTitle(title);
+    if (!isValid) {
+      setErrorMessage('El título de la receta es obligatorio y no puede estar vacío');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    setErrorMessage('');
     setIsSaving(true);
 
     try {
-      const cleanedIngredientLists = ingredientLists
-        .map(list => ({
-          ...list,
-          items: list.items
-            .filter(item => item.name.trim() !== '')
-            .map(item => {
-              const isAlGusto = item.unit === 'al gusto';
-              const displayAmount = isAlGusto
-                ? 'al gusto'
-                : item.unit
-                ? `${item.amount} ${item.unit}`.trim()
-                : item.amount;
+      const formattedLists: IngredientList[] = ingredientLists.map(list => ({
+        portionName: list.portionName,
+        items: list.items
+          .filter(it => it.name.trim() !== '')
+          .map(it => ({
+            name: it.name.trim(),
+            amount: it.amount ? `${it.amount} ${it.unit || ''}`.trim() : (it.unit || '')
+          }))
+      }));
 
-              return {
-                name: item.name.trim(),
-                amount: displayAmount,
-                unit: item.unit
-              };
-            })
-        }))
-        .filter(list => list.items.length > 0);
+      const cleanInstructions = instructions.filter(i => i.trim() !== '');
 
-      const cleanedInstructions = instructions.filter(step => step.trim() !== '');
-
-      const recipePayload: Partial<Recipe> = {
-        ...(id ? { id } : {}),
+      const payload: Partial<Recipe> = {
         title: title.trim(),
-        imageUrl: imageUrl.trim() || undefined,
-        difficulty: Number(difficulty),
-        rating: Number(rating),
-        prepTime: prepTime.trim() || '0:20',
-        servings: servings.trim() || '4',
+        imageUrl: imageUrl.trim(),
+        difficulty,
+        rating,
+        prepTime,
+        servings,
         budget,
         category,
-        ingredientLists: cleanedIngredientLists.length > 0
-          ? cleanedIngredientLists
-          : [{ portionName: 'Ingredientes principales', items: [] }],
-        instructions: cleanedInstructions,
-        chefNotes: chefNotes.trim() || undefined
+        isPublic,
+        isDraft: false,
+        sourceUrl: sourceUrl.trim(),
+        ingredientLists: formattedLists,
+        instructions: cleanInstructions.length > 0 ? cleanInstructions : ['Seguir pasos tradicionales.'],
+        chefNotes: chefNotes.trim(),
+        userId: currentUser.uid,
+        authorId: currentUser.uid,
+        authorName: currentUser.displayName,
+        authorPhotoURL: currentUser.photoURL
       };
 
-      const saved = await recipeRepository.save(recipePayload);
+      if (isEditing && id) {
+        payload.id = id;
+      }
+
+      const saved = await recipeRepository.save(payload);
       history.push(`/receta/${saved.id}`);
     } catch (err: any) {
-      console.error('Error al guardar receta:', err);
-      setErrorMessage('Hubo un error al guardar la receta. Intenta de nuevo.');
+      setErrorMessage(err.message || 'Error al guardar la receta');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="app-container">
+    <div className="app-container" style={{ paddingBottom: '90px' }}>
       <main className="main-content">
-        <form onSubmit={handleSubmit}>
-          {/* Item 1: Solo aparece el título Crear Receta o Editar Receta, SIN botón de cancelar ni de guardado en la parte superior */}
-          <div className="form-header-title-only">
-            <h1>{isEditing ? 'Editar Receta' : 'Crear Receta'}</h1>
-          </div>
+        {/* Cabecera limpia: Título únicamente */}
+        <div style={{ padding: '1.2rem 0 1rem', borderBottom: '1px solid var(--border-color)', marginBottom: '1.5rem', textAlign: 'center' }}>
+          <h2 style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
+            {isEditing ? 'Editar Receta' : 'Crear Receta'}
+          </h2>
+        </div>
 
-          {errorMessage && (
-            <div style={{ padding: '0.85rem 1rem', background: '#FEE2E2', border: '1px solid #F87171', borderRadius: 'var(--radius-sm)', color: '#991B1B', marginBottom: '1.25rem', fontWeight: 500 }}>
-              {errorMessage}
+        {/* Banner de escaneo con IA si no es edición */}
+        {!isEditing && (
+          <div
+            style={{
+              padding: '14px 18px',
+              borderRadius: '16px',
+              background: 'rgba(229, 169, 59, 0.1)',
+              border: '1px dashed var(--color-primary, #e5a93b)',
+              marginBottom: '20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 'bold', fontSize: '0.95rem' }}>✨ ¿Tienes una foto de la receta?</div>
+              <div style={{ fontSize: '0.8rem', opacity: 0.75 }}>
+                Gemini Vision transcribirá ingredientes y preparación automáticamente.
+              </div>
             </div>
-          )}
+            <button
+              type="button"
+              disabled={isScanning}
+              onClick={handleScanWithAI}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '12px',
+                border: 'none',
+                background: 'var(--color-primary, #e5a93b)',
+                color: '#fff',
+                fontWeight: 'bold',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {isScanning ? 'Escaneando...' : 'Escanear con IA'}
+            </button>
+          </div>
+        )}
 
-          {/* Tarjeta 1: Información General */}
+        {errorMessage && (
+          <div className="error-alert" style={{ marginBottom: '1.5rem' }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          {/* Tarjeta 1: Información Básica */}
           <section className="form-card">
-            <h3 className="form-card-title" style={{ marginBottom: '1.25rem' }}>Información General</h3>
+            <h3 className="form-card-title">Información Básica</h3>
 
-            <div className="form-grid-2">
-              <div className="form-group">
-                <label className="form-label">Nombre de la Receta *</label>
+            <div className="form-group">
+              <label className="form-label required">Título de la receta</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Ej: Pasta Carbonara Tradicional"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+            </div>
+
+            {/* Foto y Cámara */}
+            <div className="form-group">
+              <label className="form-label">Foto de la receta</label>
+              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="Ej. Lasaña de la abuela"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  required
+                  placeholder="https://ejemplo.com/foto.jpg o saca una foto"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  style={{ flex: 1 }}
                 />
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={handleCapturePhoto}
+                  title="Tomar foto con cámara o galería"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.65rem 0.9rem' }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                  <span>Cámara</span>
+                </button>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Imagen URL (o foto)</label>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="https://..."
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
+              {imageUrl && (
+                <div style={{ marginTop: '0.75rem', position: 'relative', display: 'inline-block' }}>
+                  <img
+                    src={imageUrl}
+                    alt="Previsualización"
+                    style={{ maxHeight: '180px', borderRadius: '12px', objectFit: 'cover' }}
                   />
                   <button
                     type="button"
-                    className="btn-outline"
-                    onClick={handleCapturePhoto}
-                    title="Tomar foto con cámara o galería con recorte"
-                    style={{ padding: '0.5rem 0.8rem' }}
+                    onClick={() => {
+                      setPendingCropImage(imageUrl);
+                      setIsCropperOpen(true);
+                    }}
+                    style={{
+                      position: 'absolute',
+                      bottom: '8px',
+                      right: '8px',
+                      background: 'rgba(0,0,0,0.7)',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '4px 10px',
+                      fontSize: '0.75rem',
+                      cursor: 'pointer'
+                    }}
                   >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                      <circle cx="8.5" cy="8.5" r="1.5" />
-                      <polyline points="21 15 16 10 5 21" />
-                    </svg>
+                    ✂️ Recortar
                   </button>
                 </div>
-              </div>
+              )}
             </div>
 
-            {/* Vista previa de foto si existe */}
-            {imageUrl && (
-              <div style={{ marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                <img
-                  src={imageUrl}
-                  alt="Vista previa"
-                  style={{ width: '90px', height: '90px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}
-                />
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    onClick={handleEditCurrentPhoto}
-                    style={{ fontSize: '0.82rem', padding: '0.35rem 0.7rem' }}
-                  >
-                    ✂️ Editar / Recortar
-                  </button>
-                  <button
-                    type="button"
-                    style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.88rem', fontWeight: 600, padding: '0.35rem 0.5rem' }}
-                    onClick={() => setImageUrl('')}
-                  >
-                    Quitar
-                  </button>
-                </div>
-              </div>
-            )}
-
+            {/* Categoría & Presupuesto */}
             <div className="form-grid-2">
               <div className="form-group">
-                <label className="form-label">Dificultad (1-5)</label>
+                <label className="form-label">Categoría</label>
                 <div className="custom-select-wrapper">
                   <select
-                    className="custom-select"
-                    value={difficulty}
-                    onChange={(e) => setDifficulty(Number(e.target.value))}
+                    className="form-select"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as Category)}
                   >
-                    <option value={1}>1 - Muy fácil</option>
-                    <option value={2}>2 - Fácil (Baja)</option>
-                    <option value={3}>3 - Media</option>
-                    <option value={4}>4 - Avanzada</option>
-                    <option value={5}>5 - Chef experto</option>
+                    {CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
                   </select>
                   <span className="custom-select-arrow">▼</span>
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Calificación (1-5)</label>
-                <div className="custom-select-wrapper">
-                  <select
-                    className="custom-select"
-                    value={rating}
-                    onChange={(e) => setRating(Number(e.target.value))}
-                  >
-                    <option value={5}>⭐⭐⭐⭐⭐ (5 estrellas)</option>
-                    <option value={4}>⭐⭐⭐⭐ (4 estrellas)</option>
-                    <option value={3}>⭐⭐⭐ (3 estrellas)</option>
-                    <option value={2}>⭐⭐ (2 estrellas)</option>
-                    <option value={1}>⭐ (1 estrella)</option>
-                  </select>
-                  <span className="custom-select-arrow">▼</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="form-grid-2">
-              {/* Selector de Tiempo Formato Reloj Digital */}
-              <div className="form-group">
-                <label className="form-label">Tiempo Prep. (Reloj digital)</label>
-                <DigitalClockPicker
-                  value={prepTime}
-                  onChange={(val) => setPrepTime(val)}
-                />
-              </div>
-
-              {/* Aumentador de Porciones (- 4 +) */}
-              <div className="form-group">
-                <label className="form-label">Porciones</label>
-                <PortionStepper
-                  value={servings}
-                  onChange={(val) => setServings(val)}
-                  min={1}
-                  max={50}
-                />
-              </div>
-            </div>
-
-            <div className="form-grid-2">
               <div className="form-group">
                 <label className="form-label">Presupuesto</label>
                 <div className="custom-select-wrapper">
                   <select
-                    className="custom-select"
+                    className="form-select"
                     value={budget}
                     onChange={(e) => setBudget(e.target.value as BudgetLevel)}
                   >
-                    {BUDGETS.map((b) => (
+                    {BUDGETS.map(b => (
                       <option key={b} value={b}>{b}</option>
                     ))}
                   </select>
                   <span className="custom-select-arrow">▼</span>
                 </div>
               </div>
+            </div>
+
+            {/* Tiempo y Porciones */}
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label className="form-label">Tiempo de Preparación</label>
+                <DigitalClockPicker
+                  value={prepTime}
+                  onChange={setPrepTime}
+                />
+              </div>
 
               <div className="form-group">
-                <label className="form-label">Categoría</label>
-                <div className="custom-select-wrapper">
-                  <select
-                    className="custom-select"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as Category)}
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                  <span className="custom-select-arrow">▼</span>
+                <label className="form-label">Porciones</label>
+                <PortionStepper
+                  value={servings}
+                  onChange={setServings}
+                  min={1}
+                  max={50}
+                />
+              </div>
+            </div>
+
+            {/* Dificultad y Privacidad */}
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label className="form-label">Dificultad ({difficulty}/5)</label>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '6px' }}>
+                  {[1, 2, 3, 4, 5].map(lvl => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setDifficulty(lvl)}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: '10px',
+                        border: lvl === difficulty ? '2px solid var(--color-primary, #e5a93b)' : '1px solid rgba(150,150,150,0.3)',
+                        background: lvl <= difficulty ? 'rgba(229, 169, 59, 0.15)' : 'transparent',
+                        color: 'inherit',
+                        fontWeight: 'bold',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              {/* Toggle Privacidad */}
+              <div className="form-group">
+                <label className="form-label">Visibilidad de la Receta</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    background: 'rgba(150,150,150,0.06)',
+                    border: '1px solid rgba(150,150,150,0.2)',
+                    marginTop: '6px'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    id="privacy-toggle"
+                    checked={isPublic}
+                    onChange={e => setIsPublic(e.target.checked)}
+                    style={{ width: '20px', height: '20px', accentColor: 'var(--color-primary, #e5a93b)', cursor: 'pointer' }}
+                  />
+                  <label htmlFor="privacy-toggle" style={{ fontSize: '0.85rem', cursor: 'pointer' }}>
+                    {isPublic ? '🌐 Pública (visible en la comunidad)' : '🔒 Privada (solo tú la ves)'}
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Enlace de Fuente Externa */}
+            <div className="form-group" style={{ marginTop: '8px' }}>
+              <label className="form-label">Enlace a la fuente original (opcional)</label>
+              <input
+                type="url"
+                className="form-input"
+                placeholder="https://ejemplo.com/receta-original"
+                value={sourceUrl}
+                onChange={e => setSourceUrl(e.target.value)}
+              />
             </div>
           </section>
 
@@ -450,124 +642,102 @@ export const RecipeFormPage: React.FC = () => {
           <section className="form-card">
             <div className="form-card-header">
               <h3 className="form-card-title">Ingredientes</h3>
-              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', maxWidth: '100%' }}>
-                <button
-                  type="button"
-                  className="btn-outline"
-                  onClick={addIngredientSection}
-                  style={{ fontSize: '0.82rem', padding: '0.35rem 0.65rem' }}
-                >
-                  + Otra porción
-                </button>
-                <button
-                  type="button"
-                  className="btn-outline"
-                  onClick={() => addIngredientItem(0)}
-                  style={{ fontSize: '0.82rem', padding: '0.35rem 0.65rem' }}
-                >
-                  + Ingrediente
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={addPortionGroup}
+                style={{ fontSize: '0.82rem', padding: '0.35rem 0.65rem' }}
+              >
+                + Añadir grupo
+              </button>
             </div>
 
             {ingredientLists.map((list, listIdx) => (
-              <div key={listIdx} style={{ marginBottom: '1.5rem', background: 'var(--bg-surface)', padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', maxWidth: '100%', boxSizing: 'border-box' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div key={listIdx} style={{ marginBottom: '1.5rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.6rem' }}>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="Nombre de la porción (Ej: Para 2 personas, Masa)"
                     value={list.portionName}
-                    onChange={(e) => {
-                      const updated = [...ingredientLists];
-                      updated[listIdx].portionName = e.target.value;
-                      setIngredientLists(updated);
-                    }}
-                    style={{ fontWeight: 600, maxWidth: '240px', background: '#ffffff' }}
+                    onChange={(e) => updatePortionName(listIdx, e.target.value)}
+                    placeholder="Nombre del grupo (ej: Para la salsa)"
+                    style={{ fontWeight: 600, fontSize: '0.9rem' }}
                   />
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    onClick={() => addIngredientItem(listIdx)}
-                    style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem' }}
-                  >
-                    + Añadir ítem
-                  </button>
+                  {ingredientLists.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removePortionGroup(listIdx)}
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.4rem' }}
+                      title="Eliminar grupo"
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
 
-                {list.items.length > 0 && (
-                  <div className="ingredient-structured-row" style={{ marginBottom: '0.4rem', color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase' }}>
-                    <span>Nombre (solo letras)</span>
-                    <span>Cantidad (núm)</span>
-                    <span>Medida</span>
-                    <span></span>
-                  </div>
-                )}
-
-                {list.items.length === 0 ? (
-                  <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontStyle: 'italic', padding: '1rem' }}>
-                    No hay ingredientes añadidos en esta sección.
-                  </p>
-                ) : (
-                  list.items.map((item, itemIdx) => {
-                    const isAlGusto = item.unit === 'al gusto';
-                    return (
-                      <div key={itemIdx} className="ingredient-structured-row">
-                        <input
-                          type="text"
-                          className="form-input"
-                          placeholder="Ej. Harina"
-                          value={item.name}
-                          onChange={(e) => updateIngredientName(listIdx, itemIdx, e.target.value)}
-                          style={{ background: '#ffffff' }}
-                        />
-
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          className="form-input"
-                          placeholder={isAlGusto ? '—' : 'Ej. 200'}
-                          value={item.amount}
-                          disabled={isAlGusto}
-                          onChange={(e) => updateIngredientAmount(listIdx, itemIdx, e.target.value)}
-                          style={{
-                            background: isAlGusto ? 'var(--bg-surface)' : '#ffffff',
-                            opacity: isAlGusto ? 0.45 : 1,
-                            cursor: isAlGusto ? 'not-allowed' : 'text'
-                          }}
-                        />
-
-                        <div className="custom-select-wrapper">
-                          <select
-                            className="custom-select"
-                            value={item.unit || 'g'}
-                            onChange={(e) => updateIngredientUnit(listIdx, itemIdx, e.target.value)}
-                            style={{ padding: '0.6rem 1.6rem 0.6rem 0.6rem', fontSize: '0.85rem' }}
-                          >
-                            {UNIT_OPTIONS.map((u) => (
-                              <option key={u} value={u}>{u}</option>
-                            ))}
-                          </select>
-                          <span className="custom-select-arrow" style={{ right: '0.4rem', fontSize: '0.7rem' }}>▼</span>
-                        </div>
-
-                        <button
-                          type="button"
-                          className="ingredient-delete-btn"
-                          onClick={() => removeIngredientItem(listIdx, itemIdx)}
-                          title="Eliminar ingrediente"
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {list.items.map((item, itemIdx) => (
+                    <div key={itemIdx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Nombre ingrediente"
+                        value={item.name}
+                        onChange={(e) => updateIngredientItem(listIdx, itemIdx, 'name', e.target.value)}
+                        style={{ flex: 3 }}
+                      />
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Cant."
+                        value={item.amount}
+                        onChange={(e) => updateIngredientItem(listIdx, itemIdx, 'amount', e.target.value)}
+                        style={{ flex: 1 }}
+                      />
+                      <div className="custom-select-wrapper" style={{ flex: 1.5 }}>
+                        <select
+                          className="form-select"
+                          value={item.unit}
+                          onChange={(e) => updateIngredientItem(listIdx, itemIdx, 'unit', e.target.value)}
                         >
-                          ✕
-                        </button>
+                          {UNIT_OPTIONS.map(u => (
+                            <option key={u} value={u}>{u}</option>
+                          ))}
+                        </select>
+                        <span className="custom-select-arrow" style={{ right: '0.4rem', fontSize: '0.7rem' }}>▼</span>
                       </div>
-                    );
-                  })
-                )}
+                      <button
+                        type="button"
+                        className="ingredient-delete-btn"
+                        onClick={() => removeIngredientItem(listIdx, itemIdx)}
+                        title="Eliminar ingrediente"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => addIngredientItem(listIdx)}
+                  style={{
+                    marginTop: '8px',
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--color-primary, #e5a93b)',
+                    fontSize: '0.85rem',
+                    fontWeight: 'bold',
+                    cursor: 'pointer'
+                  }}
+                >
+                  + Agregar ingrediente
+                </button>
               </div>
             ))}
           </section>
 
-          {/* Tarjeta 3: Instrucciones (Enumeradas) */}
+          {/* Tarjeta 3: Instrucciones */}
           <section className="form-card">
             <div className="form-card-header">
               <h3 className="form-card-title">Instrucciones (Enumeradas)</h3>
@@ -613,16 +783,16 @@ export const RecipeFormPage: React.FC = () => {
               placeholder="Consejos, sustitutos de ingredientes, etc."
               value={chefNotes}
               onChange={(e) => setChefNotes(e.target.value)}
-              style={{ minHeight: '120px' }}
+              style={{ minHeight: '100px' }}
             />
           </section>
 
-          {/* Item 2: SOLO EN LA PARTE INFERIOR aparecen Cancelar y Guardar Receta */}
+          {/* Botones inferiores exclusivamente (Cancelar y Guardar) */}
           <div className="form-bottom-actions-bar">
             <button
               type="button"
               className="btn-outline"
-              onClick={() => history.push(id ? `/receta/${id}` : '/')}
+              onClick={handleCancelClick}
               style={{ padding: '0.65rem 1.4rem', fontSize: '0.95rem' }}
             >
               Cancelar
@@ -634,16 +804,103 @@ export const RecipeFormPage: React.FC = () => {
               disabled={isSaving}
               style={{ padding: '0.65rem 1.6rem', fontSize: '0.95rem' }}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                <polyline points="17 21 17 13 7 13 7 21" />
-                <polyline points="7 3 7 8 15 8" />
-              </svg>
               {isSaving ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Guardar Receta')}
             </button>
           </div>
         </form>
       </main>
+
+      {/* Modal de salida: Guardar borrador o descartar */}
+      {showExitModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0,0,0,0.6)',
+            zIndex: 1500,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }}
+          onClick={() => setShowExitModal(false)}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: 'var(--color-surface, #fff)',
+              color: 'var(--color-text, #1e293b)',
+              borderRadius: '24px',
+              padding: '24px',
+              maxWidth: '380px',
+              width: '100%',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.3)',
+              textAlign: 'center'
+            }}
+          >
+            <div style={{ fontSize: '2.5rem', marginBottom: '8px' }}>💾</div>
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.2rem' }}>¿Guardar como borrador?</h3>
+            <p style={{ margin: '0 0 20px', fontSize: '0.85rem', opacity: 0.8 }}>
+              Tienes cambios sin publicar. Puedes guardar este borrador para continuarlo más tarde.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={handleSaveAsDraft}
+                style={{
+                  padding: '12px',
+                  borderRadius: '12px',
+                  background: 'var(--color-primary, #e5a93b)',
+                  color: '#fff',
+                  border: 'none',
+                  fontWeight: 'bold',
+                  cursor: 'pointer'
+                }}
+              >
+                Guardar como Borrador
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExitModal(false);
+                  history.push('/');
+                }}
+                style={{
+                  padding: '10px',
+                  borderRadius: '12px',
+                  background: 'none',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: '#ef4444',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Descartar Cambios
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExitModal(false)}
+                style={{
+                  padding: '8px',
+                  background: 'none',
+                  border: 'none',
+                  color: 'inherit',
+                  opacity: 0.6,
+                  cursor: 'pointer'
+                }}
+              >
+                Continuar Editando
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de edición y recorte de foto */}
       <ImageEditorModal
