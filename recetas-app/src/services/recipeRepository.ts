@@ -342,7 +342,12 @@ export const recipeRepository = {
           cloudRecipes.push({ ...d.data(), id: d.id } as Recipe);
         });
         if (cloudRecipes.length > 0) {
-          persistLocalRecipes(cloudRecipes);
+          const mergedMap = new Map<string, Recipe>();
+          // Mantener locales existentes
+          inMemoryRecipes.forEach(r => mergedMap.set(r.id, r));
+          // Incorporar o actualizar con recetas de la nube
+          cloudRecipes.forEach(r => mergedMap.set(r.id, r));
+          persistLocalRecipes(Array.from(mergedMap.values()));
         }
       }
     } catch (err) {

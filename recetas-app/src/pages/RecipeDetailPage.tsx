@@ -23,7 +23,7 @@ export const RecipeDetailPage: React.FC = () => {
 
   const currentUser = authService.getCurrentUser();
 
-  const loadData = () => {
+  const loadData = React.useCallback(() => {
     if (!id) return;
     const current = recipeRepository.getById(id);
     setRecipe(current);
@@ -32,23 +32,20 @@ export const RecipeDetailPage: React.FC = () => {
     if (current?.authorId) {
       setIsFollowingAuthor(socialService.isFollowing(current.authorId));
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     if (id) {
       loadData();
       recipeRepository.incrementViews(id);
     }
-  }, [id]);
-
-  useEffect(() => {
     const unsubRepo = recipeRepository.subscribe(loadData);
     const unsubSocial = socialService.subscribe(loadData);
     return () => {
       unsubRepo();
       unsubSocial();
     };
-  }, [id]);
+  }, [id, loadData]);
 
   if (!recipe) {
     return (

@@ -48,6 +48,13 @@ export const geminiService = {
       };
     }
 
+    if (apiKey.startsWith('AQ.')) {
+      return {
+        success: false,
+        message: 'La clave ingresada no es válida (parece un token temporal OAuth/gcloud). Las API Keys de Google AI Studio comienzan con "AIzaSy...". Obtén una gratis en https://aistudio.google.com/app/apikey'
+      };
+    }
+
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
     try {
       const res = await fetch(endpoint, {
@@ -60,6 +67,18 @@ export const geminiService = {
 
       if (!res.ok) {
         const err = await res.text();
+        if (res.status === 401) {
+          return {
+            success: false,
+            message: 'Clave no autorizada (401). Verifica que tu API Key comience con "AIzaSy...".'
+          };
+        }
+        if (res.status === 403) {
+          return {
+            success: false,
+            message: 'Permiso denegado (403). La API Generative Language está bloqueada en esta clave.'
+          };
+        }
         return {
           success: false,
           message: `Error ${res.status}: ${err.slice(0, 120) || 'Clave no válida o revocada.'}`
@@ -99,6 +118,10 @@ export const geminiService = {
 
     if (!apiKey) {
       throw new Error('No se encontró la clave de API de Gemini (VITE_GEMINI_API_KEY). Configúrala en tu archivo .env o en la configuración de la app.');
+    }
+
+    if (apiKey.startsWith('AQ.')) {
+      throw new Error('La clave configurada no es una API Key de Gemini válida (parece un token OAuth/gcloud). Las API Keys de Google AI Studio comienzan con "AIzaSy...". Obtén una gratis en https://aistudio.google.com/app/apikey');
     }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
@@ -159,6 +182,12 @@ Responde ÚNICAMENTE con el bloque JSON sin backticks de markdown ni texto extra
       if (!response.ok) {
         const errText = await response.text();
         console.error('Error en llamada a Gemini API:', errText);
+        if (response.status === 401) {
+          throw new Error('Clave de Gemini no autorizada (401). Verifica que tu API Key sea de Google AI Studio y comience con "AIzaSy...".');
+        }
+        if (response.status === 403) {
+          throw new Error('Acceso a Gemini API denegado (403). Verifica los permisos de la clave en Google AI Studio o genera una nueva.');
+        }
         throw new Error(`Error de API Gemini (${response.status}): ${errText}`);
       }
 

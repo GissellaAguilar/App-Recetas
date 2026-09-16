@@ -15,23 +15,27 @@ export const RecipesHubPage: React.FC = () => {
   const [drafts, setDrafts] = useState<Recipe[]>([]);
   const [isShoppingOpen, setIsShoppingOpen] = useState(false);
 
-  const currentUser = authService.getCurrentUser();
+  const [currentUser, setCurrentUser] = useState(authService.getCurrentUser());
 
-  const loadData = () => {
+  const loadData = React.useCallback(() => {
+    const user = authService.getCurrentUser();
+    setCurrentUser(user);
     setAllRecipes(recipeRepository.getAll());
-    setDrafts(recipeRepository.getDrafts(currentUser.uid));
+    setDrafts(recipeRepository.getDrafts(user.uid));
     setSavedIds(socialService.getSavedRecipeIds());
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
     const unsubRepo = recipeRepository.subscribe(loadData);
     const unsubSocial = socialService.subscribe(loadData);
+    const unsubAuth = authService.subscribe(() => loadData());
     return () => {
       unsubRepo();
       unsubSocial();
+      unsubAuth();
     };
-  }, []);
+  }, [loadData]);
 
   // Mis Recetas: aquellas donde el autor es el usuario actual o 'usuario-local'
   const myPublished = allRecipes.filter(

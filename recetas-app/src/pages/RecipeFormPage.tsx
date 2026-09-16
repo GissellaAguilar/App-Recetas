@@ -125,33 +125,6 @@ export const RecipeFormPage: React.FC = () => {
     }
   }, [id]);
 
-  // Si viene con ?mode=scan en query params
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get('mode') === 'scan' && !isEditing) {
-      handleScanWithAI();
-    }
-  }, [location.search]);
-
-  // Captura y recorte de foto para la receta
-  const handleCapturePhoto = async () => {
-    try {
-      const photoDataUrl = await takeOrPickPhoto();
-      if (photoDataUrl) {
-        setPendingCropImage(photoDataUrl);
-        setIsCropperOpen(true);
-      }
-    } catch (err) {
-      console.error('Error al capturar foto:', err);
-    }
-  };
-
-  const handleConfirmCroppedPhoto = (croppedBase64: string) => {
-    setImageUrl(croppedBase64);
-    setIsCropperOpen(false);
-    setPendingCropImage(null);
-  };
-
   // Escaneo de receta con Gemini Vision
   const handleScanWithAI = async () => {
     try {
@@ -195,6 +168,33 @@ export const RecipeFormPage: React.FC = () => {
       setIsScanning(false);
     }
   };
+
+  // Captura y recorte de foto para la receta
+  const handleCapturePhoto = async () => {
+    try {
+      const photoDataUrl = await takeOrPickPhoto();
+      if (photoDataUrl) {
+        setPendingCropImage(photoDataUrl);
+        setIsCropperOpen(true);
+      }
+    } catch (err) {
+      console.error('Error al capturar foto:', err);
+    }
+  };
+
+  const handleConfirmCroppedPhoto = (croppedBase64: string) => {
+    setImageUrl(croppedBase64);
+    setIsCropperOpen(false);
+    setPendingCropImage(null);
+  };
+
+  // Si viene con ?mode=scan en query params
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('mode') === 'scan' && !isEditing) {
+      handleScanWithAI();
+    }
+  }, [location.search, isEditing]);
 
   // Manejadores de listas de ingredientes
   const addPortionGroup = () => {
