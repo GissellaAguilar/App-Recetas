@@ -1,6 +1,8 @@
 import type { UserProfile, RecipeRatingRecord } from '../types/recipe';
 import { recipeRepository } from './recipeRepository';
 import { authService } from './authService';
+import { db, isFirebaseConfigured } from './firebase';
+import { collection, doc, getDocs, updateDoc, increment } from 'firebase/firestore';
 
 const FOLLOWING_STORAGE_KEY = 'recetas_perfectas_following';
 const SAVED_RECIPES_STORAGE_KEY = 'recetas_perfectas_saved_recipes';
@@ -40,6 +42,10 @@ function saveJson<T>(key: string, val: T): void {
   }
 }
 
+const CHEFS_CACHE_KEY = 'recetas_perfectas_chefs_cache';
+let communityChefsCache: UserProfile[] = loadJson<UserProfile[]>(CHEFS_CACHE_KEY, []);
+let hasInitiatedSync = false;
+
 type SocialListener = () => void;
 const listeners: Set<SocialListener> = new Set();
 function notifyListeners() {
@@ -71,7 +77,12 @@ export const socialService = {
     return list.includes(authorId);
   },
 
-  toggleFollow(authorId: string): boolean {
+  async toggleFollowChef(authorId: string): Promise<boolean> {
+    const currentUser = authService.getCurrentUser();
+    if (!authorId || authorId === currentUser.uid || authorId === 'usuario-local') {
+      return false;
+    }
+
     let list = this.getFollowingList();
     const isNowFollowing = !list.includes(authorId);
     if (isNowFollowing) {
@@ -80,12 +91,51 @@ export const socialService = {
       list = list.filter(id => id !== authorId);
     }
     saveJson(FOLLOWING_STORAGE_KEY, list);
+
+    // Actualizar followersCount local en caché
+    communityChefsCache = communityChefsCache.map(chef => {
+      if (chef.uid === authorId) {
+        const delta = isNowFollowing ? 1 : -1;
+        return {
+          ...chef,
+          followersCount: Math.max(0, (chef.followersCount || 0) + delta)
+        };
+      }
+      return chef;
+    });
+    saveJson(CHEFS_CACHE_KEY, communityChefsCache);
+
+    // Actualizar followingCount en usuario local
+    const currentFollowingCount = list.length;
+    authService.updateProfile({ followingCount: currentFollowingCount });
+
+    // Sincronizar en Firestore
+    if (isFirebaseConfigured && db) {
+      try {
+        const delta = isNowFollowing ? 1 : -1;
+        const targetChefRef = doc(db, 'users', authorId);
+        await updateDoc(targetChefRef, {
+          followersCount: increment(delta)
+        });
+
+        if (currentUser.uid && currentUser.uid !== 'usuario-local') {
+          const myRef = doc(db, 'users', currentUser.uid);
+          await updateDoc(myRef, {
+            followingCount: increment(delta)
+          });
+        }
+      } catch (err) {
+        console.warn('Error sincronizando follow en Firestore:', err);
+      }
+    }
+
     notifyListeners();
     return isNowFollowing;
   },
 
-  toggleFollowChef(authorId: string): boolean {
-    return this.toggleFollow(authorId);
+  toggleFollow(authorId: string): boolean {
+    this.toggleFollowChef(authorId);
+    return this.isFollowing(authorId);
   },
 
   // --- RECETAS GUARDADAS (Bookmark de terceros) ---
@@ -184,33 +234,104 @@ export const socialService = {
     };
   },
 
-  // --- COCINEROS DE LA COMUNIDAD (Dinámicos a partir de recetas públicas reales) ---
+  // --- COCINEROS DE LA COMUNIDAD (Desde Firestore y recetas reales, excluyendo al usuario actual) ---
   getCommunityChefs(): UserProfile[] {
-    const publicRecipes = recipeRepository.getPublicRecipes();
+    const currentUser = authService.getCurrentUser();
+    if (!hasInitiatedSync) {
+      hasInitiatedSync = true;
+      this.syncCommunityChefs();
+    }
+
     const authorsMap = new Map<string, UserProfile>();
 
+    // 1. Incorporar chefs reales de Firestore en caché (excluyendo al usuario actual y simulated)
+    communityChefsCache.forEach(u => {
+      if (u.uid && u.uid !== 'usuario-local' && u.uid !== currentUser.uid && !SIMULATED_CHEFS.has(u.uid)) {
+        authorsMap.set(u.uid, u);
+      }
+    });
+
+    // 2. Incorporar autores de recetas públicas locales (sin duplicar y sin incluir al usuario actual)
+    const publicRecipes = recipeRepository.getPublicRecipes();
     publicRecipes.forEach(r => {
-      if (r.authorId && r.authorId !== 'usuario-local' && !authorsMap.has(r.authorId)) {
-        authorsMap.set(r.authorId, {
-          uid: r.authorId,
-          displayName: r.authorName || 'Chef',
-          photoURL: r.authorPhotoURL || '',
-          bio: '',
-          followersCount: 0,
-          followingCount: 0,
-          createdAt: r.createdAt || new Date().toISOString().split('T')[0]
-        });
+      if (r.authorId && r.authorId !== 'usuario-local' && r.authorId !== currentUser.uid && !SIMULATED_CHEFS.has(r.authorId)) {
+        if (!authorsMap.has(r.authorId)) {
+          authorsMap.set(r.authorId, {
+            uid: r.authorId,
+            displayName: r.authorName || 'Chef de la Comunidad',
+            photoURL: r.authorPhotoURL || '',
+            bio: '',
+            followersCount: 0,
+            followingCount: 0,
+            createdAt: r.createdAt || new Date().toISOString().split('T')[0]
+          });
+        } else {
+          // Si el chef no tenía foto pero la receta sí la tiene, enriquecer
+          const existing = authorsMap.get(r.authorId)!;
+          if (!existing.photoURL && r.authorPhotoURL) {
+            existing.photoURL = r.authorPhotoURL;
+          }
+        }
       }
     });
 
     return Array.from(authorsMap.values());
   },
 
-  getChefById(uid: string): UserProfile | undefined {
-    if (uid === authService.getCurrentUser().uid) {
-      return authService.getCurrentUser();
+  async syncCommunityChefs(): Promise<UserProfile[]> {
+    if (!isFirebaseConfigured || !db) return this.getCommunityChefs();
+
+    try {
+      const snap = await getDocs(collection(db, 'users'));
+      const freshChefs: UserProfile[] = [];
+      snap.forEach(d => {
+        const data = d.data();
+        if (d.id && !SIMULATED_CHEFS.has(d.id)) {
+          freshChefs.push({
+            uid: d.id,
+            displayName: data.displayName || data.email?.split('@')[0] || 'Chef',
+            photoURL: data.photoURL || '',
+            bio: data.bio || '',
+            followersCount: data.followersCount || 0,
+            followingCount: data.followingCount || 0,
+            createdAt: data.createdAt || new Date().toISOString().split('T')[0]
+          });
+        }
+      });
+
+      if (freshChefs.length > 0) {
+        communityChefsCache = freshChefs;
+        saveJson(CHEFS_CACHE_KEY, communityChefsCache);
+        notifyListeners();
+      }
+    } catch (err) {
+      console.warn('Error sincronizando chefs de Firestore:', err);
     }
-    const list = this.getCommunityChefs();
-    return list.find(c => c.uid === uid);
+    return this.getCommunityChefs();
+  },
+
+  getChefById(uid: string): UserProfile | undefined {
+    const currentUser = authService.getCurrentUser();
+    if (uid === currentUser.uid) {
+      return currentUser;
+    }
+    const found = communityChefsCache.find(c => c.uid === uid);
+    if (found) return found;
+
+    // Buscar en autores de recetas
+    const allRecipes = recipeRepository.getAll();
+    const recipeWithAuthor = allRecipes.find(r => r.authorId === uid || r.userId === uid);
+    if (recipeWithAuthor) {
+      return {
+        uid,
+        displayName: recipeWithAuthor.authorName || 'Chef de la Comunidad',
+        photoURL: recipeWithAuthor.authorPhotoURL || '',
+        bio: 'Cocinero de la comunidad de Recetas Perfectas.',
+        followersCount: 0,
+        followingCount: 0,
+        createdAt: recipeWithAuthor.createdAt || new Date().toISOString().split('T')[0]
+      };
+    }
+    return undefined;
   }
 };

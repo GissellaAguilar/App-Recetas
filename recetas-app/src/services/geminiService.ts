@@ -21,7 +21,7 @@ export const geminiService = {
   getApiKey(): string {
     const fromStorage = localStorage.getItem(GEMINI_API_KEY_STORAGE);
     if (fromStorage && fromStorage.trim()) return fromStorage.trim();
-    return (import.meta as any).env?.VITE_GEMINI_API_KEY || '';
+    return ((import.meta as any).env?.VITE_GEMINI_API_KEY || '').trim();
   },
 
   setApiKey(key: string): void {
@@ -48,14 +48,7 @@ export const geminiService = {
       };
     }
 
-    if (apiKey.startsWith('AQ.')) {
-      return {
-        success: false,
-        message: 'La clave ingresada no es válida (parece un token temporal OAuth/gcloud). Las API Keys de Google AI Studio comienzan con "AIzaSy...". Obtén una gratis en https://aistudio.google.com/app/apikey'
-      };
-    }
-
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`;
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -87,7 +80,7 @@ export const geminiService = {
 
       return {
         success: true,
-        message: '¡Conexión verificada con Google Gemini 2.0 Flash! ✨'
+        message: '¡Conexión verificada con Google Gemini 3.8 Flash! ✨'
       };
     } catch (err: any) {
       return {
@@ -99,7 +92,7 @@ export const geminiService = {
 
   /**
    * Transcribe una foto de receta o receta manuscrita a datos estructurados
-   * usando Gemini 2.0 Flash Vision
+   * usando Gemini 3.8 Flash Vision
    */
   async transcribeRecipeImage(imageBase64: string): Promise<ExtractedRecipeData> {
     const apiKey = this.getApiKey();
@@ -120,11 +113,7 @@ export const geminiService = {
       throw new Error('No se encontró la clave de API de Gemini (VITE_GEMINI_API_KEY). Configúrala en tu archivo .env o en la configuración de la app.');
     }
 
-    if (apiKey.startsWith('AQ.')) {
-      throw new Error('La clave configurada no es una API Key de Gemini válida (parece un token OAuth/gcloud). Las API Keys de Google AI Studio comienzan con "AIzaSy...". Obtén una gratis en https://aistudio.google.com/app/apikey');
-    }
-
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`;
 
     const prompt = `Analiza esta imagen que contiene una receta de cocina (impresa, digital o manuscrita) y extrae la información en un formato JSON estricto.
 El formato de respuesta DEBE ser un objeto JSON válido con los siguientes campos obligatorios:

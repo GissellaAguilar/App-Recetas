@@ -3,6 +3,7 @@ import { useParams, useHistory } from 'react-router-dom';
 import type { Recipe, UserProfile } from '../types/recipe';
 import { recipeRepository } from '../services/recipeRepository';
 import { socialService } from '../services/socialService';
+import { authService } from '../services/authService';
 import { RecipeCard } from '../components/RecipeCard';
 
 export const UserProfilePage: React.FC = () => {
@@ -14,19 +15,18 @@ export const UserProfilePage: React.FC = () => {
 
   useEffect(() => {
     if (!uid) return;
-    const chefs = socialService.getCommunityChefs();
-    const chef = chefs.find(c => c.uid === uid);
+    const chef = socialService.getChefById(uid);
     if (chef) {
       setProfile(chef);
     } else {
-      // Perfil genérico
+      // Perfil inicial limpio sin fotos inventadas
       setProfile({
         uid,
-        displayName: 'Chef Comunitario',
+        displayName: 'Chef de la Comunidad',
         bio: 'Amante de la gastronomía y las recetas con alma.',
-        photoURL: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=200&q=80',
-        followersCount: 12,
-        followingCount: 5,
+        photoURL: '',
+        followersCount: 0,
+        followingCount: 0,
         defaultRecipePublic: true
       });
     }
@@ -38,9 +38,9 @@ export const UserProfilePage: React.FC = () => {
     setRecipes(all.filter(r => (r.authorId === uid || r.userId === uid) && r.isPublic !== false));
   }, [uid]);
 
-  const handleToggleFollow = () => {
+  const handleToggleFollow = async () => {
     if (!uid) return;
-    const newState = socialService.toggleFollowChef(uid);
+    const newState = await socialService.toggleFollowChef(uid);
     setIsFollowing(newState);
     if (profile) {
       setProfile({
@@ -94,19 +94,43 @@ export const UserProfilePage: React.FC = () => {
           alignItems: 'center'
         }}
       >
-        <img
-          src={profile.photoURL || 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=200&q=80'}
-          alt={profile.displayName}
-          style={{
-            width: '90px',
-            height: '90px',
-            borderRadius: '50%',
-            objectFit: 'cover',
-            border: '3px solid var(--color-primary, #e5a93b)',
-            marginBottom: '14px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-          }}
-        />
+        {profile.photoURL ? (
+          <img
+            src={profile.photoURL}
+            alt={profile.displayName}
+            style={{
+              width: '90px',
+              height: '90px',
+              borderRadius: '50%',
+              objectFit: 'cover',
+              border: '3px solid var(--color-primary, #e5a93b)',
+              marginBottom: '14px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              width: '90px',
+              height: '90px',
+              borderRadius: '50%',
+              background: 'linear-gradient(135deg, var(--color-primary, #e5a93b), #d97706)',
+              color: '#fff',
+              fontSize: '2rem',
+              fontWeight: 'bold',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: '3px solid var(--color-primary, #e5a93b)',
+              marginBottom: '14px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+            }}
+          >
+            {profile.displayName
+              ? profile.displayName.trim().split(' ').map(p => p[0]).join('').substring(0, 2).toUpperCase()
+              : 'CH'}
+          </div>
+        )}
 
         <h2 style={{ margin: '0 0 6px', fontSize: '1.4rem', fontWeight: 'bold' }}>
           {profile.displayName}
@@ -134,24 +158,43 @@ export const UserProfilePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Botón Seguir */}
-        <button
-          type="button"
-          onClick={handleToggleFollow}
-          style={{
-            padding: '10px 28px',
-            borderRadius: '16px',
-            border: isFollowing ? '1px solid rgba(150,150,150,0.4)' : 'none',
-            background: isFollowing ? 'transparent' : 'var(--color-primary, #e5a93b)',
-            color: isFollowing ? 'inherit' : '#fff',
-            fontWeight: 'bold',
-            fontSize: '0.95rem',
-            cursor: 'pointer',
-            transition: 'all 0.2s'
-          }}
-        >
-          {isFollowing ? '✓ Siguiendo' : '+ Seguir Chef'}
-        </button>
+        {/* Botón Seguir / Editar Perfil */}
+        {uid !== authService.getCurrentUser().uid && uid !== 'usuario-local' ? (
+          <button
+            type="button"
+            onClick={handleToggleFollow}
+            style={{
+              padding: '10px 28px',
+              borderRadius: '16px',
+              border: isFollowing ? '1px solid rgba(150,150,150,0.4)' : 'none',
+              background: isFollowing ? 'transparent' : 'var(--color-primary, #e5a93b)',
+              color: isFollowing ? 'inherit' : '#fff',
+              fontWeight: 'bold',
+              fontSize: '0.95rem',
+              cursor: 'pointer',
+              transition: 'all 0.2s'
+            }}
+          >
+            {isFollowing ? '✓ Siguiendo' : '+ Seguir Chef'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => history.push('/configuracion')}
+            style={{
+              padding: '8px 22px',
+              borderRadius: '14px',
+              border: '1px solid rgba(150,150,150,0.3)',
+              background: 'rgba(150,150,150,0.06)',
+              color: 'inherit',
+              fontWeight: 'bold',
+              fontSize: '0.85rem',
+              cursor: 'pointer'
+            }}
+          >
+            ✏️ Editar Mi Perfil
+          </button>
+        )}
       </div>
 
       {/* Recetas del Chef */}

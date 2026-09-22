@@ -4,7 +4,7 @@ import {
   getFirestore, 
   initializeFirestore, 
   persistentLocalCache, 
-  persistentMultipleTabManager,
+  persistentSingleTabManager,
   Firestore,
   collection,
   getDocs,
@@ -81,7 +81,7 @@ if (isFirebaseConfigured) {
     try {
       db = initializeFirestore(app, {
         localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager()
+          tabManager: persistentSingleTabManager({})
         })
       });
     } catch {

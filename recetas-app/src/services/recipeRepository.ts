@@ -1,6 +1,7 @@
 import type { Recipe } from '../types/recipe';
 import { normalizeRecipeForSave } from './recipeLogic';
-import { db, isFirebaseConfigured } from './firebase';
+import { db, storage, isFirebaseConfigured } from './firebase';
+import { sanitizeForFirestore } from './authService';
 import { 
   collection, 
   doc, 
@@ -10,6 +11,7 @@ import {
   updateDoc, 
   increment 
 } from 'firebase/firestore';
+import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 
 const STORAGE_KEY = 'recetas_perfectas_data';
 const DRAFTS_KEY = 'recetas_perfectas_drafts';
@@ -262,6 +264,18 @@ export const recipeRepository = {
     const existing = recipeData.id ? this.getById(recipeData.id) : undefined;
     const normalized = normalizeRecipeForSave(recipeData, existing);
 
+    // Subir imagen a Firebase Storage si es un Data URL base64 para no saturar Firestore ni LocalStorage
+    if (isFirebaseConfigured && storage && normalized.imageUrl && normalized.imageUrl.startsWith('data:image/')) {
+      try {
+        const storageRef = ref(storage, `recipes/${normalized.userId || 'general'}/${normalized.id}.jpg`);
+        await uploadString(storageRef, normalized.imageUrl, 'data_url');
+        const downloadUrl = await getDownloadURL(storageRef);
+        normalized.imageUrl = downloadUrl;
+      } catch (err) {
+        console.warn('Error subiendo imagen a Firebase Storage, conservando copia local:', err);
+      }
+    }
+
     // Si era un borrador que ahora se publica/guarda, eliminarlo de borradores
     if (normalized.id && inMemoryDrafts.some(d => d.id === normalized.id)) {
       this.deleteDraft(normalized.id);
@@ -280,7 +294,7 @@ export const recipeRepository = {
     if (isFirebaseConfigured && db) {
       try {
         const recipeRef = doc(db, 'recipes', normalized.id);
-        await setDoc(recipeRef, normalized, { merge: true });
+        await setDoc(recipeRef, sanitizeForFirestore(normalized), { merge: true });
       } catch (err) {
         console.warn('Sync Firebase save error:', err);
       }

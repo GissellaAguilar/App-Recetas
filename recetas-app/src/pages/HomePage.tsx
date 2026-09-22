@@ -116,14 +116,51 @@ export const HomePage: React.FC = () => {
     });
   }, [recipes, searchTerm, filters, currentUser]);
 
-  // Chefs filtrados si el scope es "profiles"
+  // Helper para renderizar avatar limpio con iniciales cuando no hay foto
+  const renderChefAvatar = (chef: UserProfile, size = 54) => {
+    if (chef.photoURL) {
+      return (
+        <img
+          src={chef.photoURL}
+          alt={chef.displayName}
+          style={{ width: `${size}px`, height: `${size}px`, borderRadius: '50%', objectFit: 'cover', margin: size > 40 ? '0 auto 8px' : 0 }}
+        />
+      );
+    }
+    const initials = chef.displayName
+      ? chef.displayName.trim().split(' ').map(p => p[0]).join('').substring(0, 2).toUpperCase()
+      : 'CH';
+    return (
+      <div
+        style={{
+          width: `${size}px`,
+          height: `${size}px`,
+          borderRadius: '50%',
+          background: 'linear-gradient(135deg, var(--color-primary, #e5a93b), #d97706)',
+          color: '#fff',
+          fontWeight: 'bold',
+          fontSize: size > 40 ? '1.1rem' : '0.85rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          margin: size > 40 ? '0 auto 8px' : 0,
+          flexShrink: 0
+        }}
+      >
+        {initials}
+      </div>
+    );
+  };
+
+  // Chefs filtrados si el scope es "profiles" (excluyendo al usuario actual)
   const filteredChefs = useMemo(() => {
-    if (!searchTerm.trim()) return communityChefs;
+    const list = communityChefs.filter(c => c.uid !== currentUser.uid && c.uid !== 'usuario-local');
+    if (!searchTerm.trim()) return list;
     const q = searchTerm.toLowerCase();
-    return communityChefs.filter(c =>
+    return list.filter(c =>
       c.displayName.toLowerCase().includes(q) || (c.bio && c.bio.toLowerCase().includes(q))
     );
-  }, [communityChefs, searchTerm]);
+  }, [communityChefs, searchTerm, currentUser]);
 
   // Contar filtros activos distintos a 'default'
   const activeFiltersCount = useMemo(() => {
@@ -239,7 +276,9 @@ export const HomePage: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', gap: '14px', overflowX: 'auto', paddingBottom: '8px' }}>
-              {communityChefs.map(chef => (
+              {communityChefs
+                .filter(c => c.uid !== currentUser.uid && c.uid !== 'usuario-local')
+                .map(chef => (
                 <div
                   key={chef.uid}
                   onClick={() => history.push(`/perfil/${chef.uid}`)}
@@ -254,11 +293,7 @@ export const HomePage: React.FC = () => {
                     boxShadow: '0 4px 10px rgba(0,0,0,0.05)'
                   }}
                 >
-                  <img
-                    src={chef.photoURL}
-                    alt={chef.displayName}
-                    style={{ width: '54px', height: '54px', borderRadius: '50%', objectFit: 'cover', margin: '0 auto 8px' }}
-                  />
+                  {renderChefAvatar(chef, 54)}
                   <div style={{ fontWeight: 'bold', fontSize: '0.85rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {chef.displayName}
                   </div>
@@ -295,11 +330,7 @@ export const HomePage: React.FC = () => {
                     }}
                     onClick={() => history.push(`/perfil/${chef.uid}`)}
                   >
-                    <img
-                      src={chef.photoURL}
-                      alt={chef.displayName}
-                      style={{ width: '50px', height: '50px', borderRadius: '50%', objectFit: 'cover' }}
-                    />
+                    {renderChefAvatar(chef, 50)}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 'bold', fontSize: '0.95rem' }}>{chef.displayName}</div>
                       <div style={{ fontSize: '0.8rem', opacity: 0.7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -308,9 +339,9 @@ export const HomePage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        socialService.toggleFollowChef(chef.uid);
+                        await socialService.toggleFollowChef(chef.uid);
                         setCommunityChefs(socialService.getCommunityChefs());
                       }}
                       style={{

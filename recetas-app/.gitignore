@@ -15,6 +15,12 @@ dist-ssr
 .env.*
 !.env.example
 
+# Google API Keys & Firebase Credentials (Android & iOS)
+google-services.json
+**/google-services.json
+GoogleService-Info.plist
+**/GoogleService-Info.plist
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

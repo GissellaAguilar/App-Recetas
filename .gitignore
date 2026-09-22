@@ -8,11 +8,23 @@ dist/
 dist-ssr/
 **/dist-ssr/
 
-# Environment and local files
+# Environment and local files (Web Google API keys & Firebase)
 .env
 **/.env
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
 *.local
 **/*.local
+
+# Android Google API keys & Firebase services
+google-services.json
+**/google-services.json
+
+# iOS Google API keys & Firebase services
+GoogleService-Info.plist
+**/GoogleService-Info.plist
 
 # Logs
 logs/

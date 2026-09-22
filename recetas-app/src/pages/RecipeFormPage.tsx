@@ -169,16 +169,22 @@ export const RecipeFormPage: React.FC = () => {
     }
   };
 
-  // Captura y recorte de foto para la receta
+  // Captura directa de foto para la receta (con edición opcional)
   const handleCapturePhoto = async () => {
     try {
       const photoDataUrl = await takeOrPickPhoto();
       if (photoDataUrl) {
-        setPendingCropImage(photoDataUrl);
-        setIsCropperOpen(true);
+        setImageUrl(photoDataUrl);
       }
     } catch (err) {
       console.error('Error al capturar foto:', err);
+    }
+  };
+
+  const handleOpenCropper = () => {
+    if (imageUrl) {
+      setPendingCropImage(imageUrl);
+      setIsCropperOpen(true);
     }
   };
 
@@ -252,7 +258,65 @@ export const RecipeFormPage: React.FC = () => {
     });
   };
 
-  // Manejadores de instrucciones
+  // Manejadores de instrucciones con Reordenamiento Drag & Drop
+  const [draggedStepIdx, setDraggedStepIdx] = useState<number | null>(null);
+  const touchStartY = React.useRef<number | null>(null);
+  const touchActiveIdx = React.useRef<number | null>(null);
+
+  const moveInstructionStep = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= instructions.length || fromIdx === toIdx) return;
+    setInstructions(prev => {
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved);
+      return copy;
+    });
+  };
+
+  const handleStepDragStart = (e: React.DragEvent, index: number) => {
+    setDraggedStepIdx(index);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleStepDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (draggedStepIdx === null || draggedStepIdx === index) return;
+    moveInstructionStep(draggedStepIdx, index);
+    setDraggedStepIdx(index);
+  };
+
+  const handleStepDragEnd = () => {
+    setDraggedStepIdx(null);
+  };
+
+  const handleTouchStart = (idx: number, e: React.TouchEvent) => {
+    touchStartY.current = e.touches[0].clientY;
+    touchActiveIdx.current = idx;
+    setDraggedStepIdx(idx);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (touchActiveIdx.current === null) return;
+    const currentY = e.touches[0].clientY;
+    const el = document.elementFromPoint(e.touches[0].clientX, currentY);
+    const stepEl = el?.closest('[data-step-index]');
+    if (stepEl) {
+      const targetIdx = parseInt(stepEl.getAttribute('data-step-index') || '-1', 10);
+      if (targetIdx >= 0 && targetIdx !== touchActiveIdx.current) {
+        moveInstructionStep(touchActiveIdx.current, targetIdx);
+        touchActiveIdx.current = targetIdx;
+        setDraggedStepIdx(targetIdx);
+      }
+    }
+  };
+
+  const handleTouchEnd = () => {
+    touchStartY.current = null;
+    touchActiveIdx.current = null;
+    setDraggedStepIdx(null);
+  };
+
   const addInstructionStep = () => {
     setInstructions(prev => [...prev, '']);
   };
@@ -487,29 +551,55 @@ export const RecipeFormPage: React.FC = () => {
                   <img
                     src={imageUrl}
                     alt="Previsualización"
-                    style={{ maxHeight: '180px', borderRadius: '12px', objectFit: 'cover' }}
+                    style={{ maxHeight: '190px', borderRadius: '14px', objectFit: 'cover', display: 'block' }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPendingCropImage(imageUrl);
-                      setIsCropperOpen(true);
-                    }}
+                  <div
                     style={{
                       position: 'absolute',
                       bottom: '8px',
                       right: '8px',
-                      background: 'rgba(0,0,0,0.7)',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '4px 10px',
-                      fontSize: '0.75rem',
-                      cursor: 'pointer'
+                      display: 'flex',
+                      gap: '6px'
                     }}
                   >
-                    ✂️ Recortar
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenCropper}
+                      style={{
+                        background: 'rgba(0,0,0,0.75)',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '5px 10px',
+                        fontSize: '0.75rem',
+                        cursor: 'pointer',
+                        fontWeight: 'bold',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                      title="Recortar o ajustar proporciones"
+                    >
+                      ✂️ Recortar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageUrl('')}
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.85)',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '5px 10px',
+                        fontSize: '0.75rem',
+                        cursor: 'pointer',
+                        fontWeight: 'bold'
+                      }}
+                      title="Eliminar foto"
+                    >
+                      🗑️
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -751,9 +841,54 @@ export const RecipeFormPage: React.FC = () => {
               </button>
             </div>
 
+            <p style={{ fontSize: '0.8rem', opacity: 0.7, margin: '0 0 12px' }}>
+              💡 Puedes arrastrar desde el icono <strong style={{ color: 'var(--color-primary, #e5a93b)' }}>⋮⋮</strong> para reordenar los pasos a tu gusto.
+            </p>
+
             {instructions.map((step, idx) => (
-              <div key={idx} style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.85rem', alignItems: 'flex-start' }}>
-                <span className="step-badge" style={{ marginTop: '0.5rem' }}>{idx + 1}</span>
+              <div
+                key={idx}
+                data-step-index={idx}
+                draggable
+                onDragStart={(e) => handleStepDragStart(e, idx)}
+                onDragOver={(e) => handleStepDragOver(e, idx)}
+                onDragEnd={handleStepDragEnd}
+                style={{
+                  display: 'flex',
+                  gap: '0.65rem',
+                  marginBottom: '0.85rem',
+                  alignItems: 'flex-start',
+                  padding: '8px 10px',
+                  borderRadius: '16px',
+                  background: draggedStepIdx === idx ? 'rgba(229, 169, 59, 0.15)' : 'rgba(150, 150, 150, 0.04)',
+                  border: draggedStepIdx === idx ? '1.5px dashed var(--color-primary, #e5a93b)' : '1px solid transparent',
+                  transition: 'background 0.2s, border 0.2s'
+                }}
+              >
+                {/* Asa táctil y de arrastre */}
+                <div
+                  onTouchStart={(e) => handleTouchStart(idx, e)}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handleTouchEnd}
+                  style={{
+                    cursor: 'grab',
+                    padding: '6px 4px',
+                    marginTop: '4px',
+                    touchAction: 'none',
+                    color: 'var(--color-primary, #e5a93b)',
+                    fontSize: '1.25rem',
+                    userSelect: 'none',
+                    lineHeight: 1
+                  }}
+                  title="Arrastra para reordenar este paso"
+                >
+                  ⋮⋮
+                </div>
+
+                <span className="step-badge" style={{ marginTop: '0.5rem', flexShrink: 0 }}>
+                  {idx + 1}
+                </span>
+
                 <textarea
                   className="form-textarea"
                   placeholder={`Describe el paso ${idx + 1}...`}
@@ -761,11 +896,19 @@ export const RecipeFormPage: React.FC = () => {
                   onChange={(e) => updateInstructionStep(idx, e.target.value)}
                   style={{ flex: 1, minHeight: '65px' }}
                 />
+
                 {instructions.length > 1 && (
                   <button
                     type="button"
                     onClick={() => removeInstructionStep(idx)}
-                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.5rem', marginTop: '0.5rem' }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      padding: '0.5rem',
+                      marginTop: '0.5rem'
+                    }}
                     title="Eliminar paso"
                   >
                     ✕

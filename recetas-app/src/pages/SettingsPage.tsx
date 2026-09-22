@@ -25,6 +25,11 @@ export const SettingsPage: React.FC = () => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
+  // Estado Gemini API Key
+  const [geminiKeyInput, setGeminiKeyInput] = useState(geminiService.getApiKey());
+  const [testingGemini, setTestingGemini] = useState(false);
+  const [geminiTestStatus, setGeminiTestStatus] = useState<{ success: boolean; message: string } | null>(null);
+
   useEffect(() => {
     const unsub = authService.subscribe(user => {
       if (user) {
@@ -91,6 +96,26 @@ export const SettingsPage: React.FC = () => {
   const handleLogout = async () => {
     await authService.logout();
     setProfile(authService.getCurrentUser());
+  };
+
+  const handleSaveGeminiKey = () => {
+    geminiService.setApiKey(geminiKeyInput.trim());
+    setSavedSuccess(true);
+    setGeminiTestStatus(null);
+    setTimeout(() => setSavedSuccess(false), 3000);
+  };
+
+  const handleTestGemini = async () => {
+    setTestingGemini(true);
+    setGeminiTestStatus(null);
+    try {
+      const res = await geminiService.testConnection(geminiKeyInput.trim());
+      setGeminiTestStatus(res);
+    } catch (e: any) {
+      setGeminiTestStatus({ success: false, message: e.message || 'Error al conectar' });
+    } finally {
+      setTestingGemini(false);
+    }
   };
 
   const isLoggedInWithAccount = Boolean(profile.email && profile.email !== 'invitado@recetasperfectas.com');
@@ -473,7 +498,128 @@ export const SettingsPage: React.FC = () => {
         </button>
       </div>
 
-      {/* 4. SECCIÓN: CHEFS QUE SIGUES */}
+      {/* 4. SECCIÓN: INTELIGENCIA ARTIFICIAL GEMINI */}
+      <div
+        style={{
+          background: 'var(--color-surface, #ffffff)',
+          borderRadius: '20px',
+          padding: '20px',
+          marginBottom: '24px',
+          border: '1px solid rgba(150,150,150,0.15)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 'bold' }}>
+              ✨ Inteligencia Artificial (Gemini)
+            </h3>
+            <p style={{ margin: '4px 0 0', fontSize: '0.8rem', opacity: 0.75 }}>
+              Modelo: <strong>gemini-3.8-flash</strong> (Transcripción de recetas desde fotos)
+            </p>
+          </div>
+          <span
+            style={{
+              padding: '4px 10px',
+              borderRadius: '12px',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              background: hasGemini ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+              color: hasGemini ? '#22c55e' : '#ef4444'
+            }}
+          >
+            {hasGemini ? '● Configurado' : '○ Sin clave'}
+          </span>
+        </div>
+
+        <p style={{ fontSize: '0.82rem', opacity: 0.8, lineHeight: 1.5, margin: '0 0 14px' }}>
+          Para transcribir fotos de recetas manuscritas o impresas, ingresa tu API Key permanente creada en{' '}
+          <a
+            href="https://aistudio.google.com/app/apikey"
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: 'var(--color-primary, #e5a93b)', fontWeight: 'bold' }}
+          >
+            Google AI Studio
+          </a>
+          . (Compatible con claves de Google AI Studio y Google Cloud).
+        </p>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <input
+            type="password"
+            value={geminiKeyInput}
+            onChange={e => setGeminiKeyInput(e.target.value)}
+            placeholder="Pega aquí tu clave de Gemini (ej: AQ... o AIzaSy...)"
+            style={{
+              width: '100%',
+              padding: '12px 14px',
+              borderRadius: '12px',
+              border: '1px solid rgba(150,150,150,0.3)',
+              background: 'rgba(150,150,150,0.06)',
+              color: 'inherit',
+              fontSize: '0.9rem',
+              fontFamily: 'monospace'
+            }}
+          />
+
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={handleSaveGeminiKey}
+              style={{
+                flex: 1,
+                padding: '10px 14px',
+                borderRadius: '12px',
+                border: 'none',
+                background: 'var(--color-primary, #e5a93b)',
+                color: '#fff',
+                fontWeight: 'bold',
+                fontSize: '0.85rem',
+                cursor: 'pointer'
+              }}
+            >
+              Guardar Clave
+            </button>
+            <button
+              type="button"
+              onClick={handleTestGemini}
+              disabled={testingGemini || !geminiKeyInput.trim()}
+              style={{
+                padding: '10px 16px',
+                borderRadius: '12px',
+                border: '1px solid rgba(150,150,150,0.3)',
+                background: 'transparent',
+                color: 'inherit',
+                fontWeight: 'bold',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                opacity: testingGemini || !geminiKeyInput.trim() ? 0.6 : 1
+              }}
+            >
+              {testingGemini ? 'Verificando...' : '🔍 Probar Conexión'}
+            </button>
+          </div>
+
+          {geminiTestStatus && (
+            <div
+              style={{
+                marginTop: '6px',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                fontSize: '0.85rem',
+                fontWeight: 500,
+                background: geminiTestStatus.success ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                color: geminiTestStatus.success ? '#16a34a' : '#dc2626',
+                border: `1px solid ${geminiTestStatus.success ? '#22c55e' : '#ef4444'}`
+              }}
+            >
+              {geminiTestStatus.message}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 5. SECCIÓN: CHEFS QUE SIGUES */}
       <div
         style={{
           background: 'var(--color-surface, #ffffff)',
@@ -504,11 +650,31 @@ export const SettingsPage: React.FC = () => {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <img
-                    src={c.photoURL}
-                    alt={c.displayName}
-                    style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }}
-                  />
+                  {c.photoURL ? (
+                    <img
+                      src={c.photoURL}
+                      alt={c.displayName}
+                      style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '50%',
+                        background: 'linear-gradient(135deg, var(--color-primary, #e5a93b), #d97706)',
+                        color: '#fff',
+                        fontWeight: 'bold',
+                        fontSize: '0.8rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      {c.displayName ? c.displayName.substring(0, 2).toUpperCase() : 'CH'}
+                    </div>
+                  )}
                   <div>
                     <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{c.displayName}</div>
                     <div style={{ fontSize: '0.75rem', opacity: 0.6 }}>{c.followersCount} seguidores</div>
@@ -516,8 +682,8 @@ export const SettingsPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    socialService.toggleFollowChef(c.uid);
+                  onClick={async () => {
+                    await socialService.toggleFollowChef(c.uid);
                     setFollowedChefs(prev => prev.filter(x => x.uid !== c.uid));
                   }}
                   style={{

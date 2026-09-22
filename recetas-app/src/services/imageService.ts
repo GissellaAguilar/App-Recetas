@@ -60,7 +60,7 @@ export async function takeOrPickPhoto(): Promise<string | null> {
       quality: 85,
       width: 1280,
       height: 1280,
-      allowEditing: true, // Habilita recorte/edición en cámara y galería nativa (Item 7)
+      allowEditing: false, // Edición opcional dentro de la app
       promptLabelHeader: 'Foto de la Receta',
       promptLabelPhoto: 'Elegir de la galería',
       promptLabelPicture: 'Tomar foto con la cámara',

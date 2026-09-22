@@ -1,5 +1,7 @@
 import type { UserProfile } from '../types/recipe';
+import { Capacitor } from '@capacitor/core';
 import { auth, db, isFirebaseConfigured } from './firebase';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -7,6 +9,7 @@ import {
   onAuthStateChanged,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   getAdditionalUserInfo
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -64,6 +67,18 @@ function setAuthReady() {
   }
 }
 
+// Limpia campos undefined para que Firestore no rechace la escritura
+export function sanitizeForFirestore<T extends Record<string, any>>(obj: T): Record<string, any> {
+  const result: Record<string, any> = {};
+  Object.keys(obj).forEach(key => {
+    const val = obj[key];
+    if (val !== undefined) {
+      result[key] = val;
+    }
+  });
+  return result;
+}
+
 // Escuchar cambios de sesión si Firebase está configurado
 if (isFirebaseConfigured && auth) {
   onAuthStateChanged(auth, async (fbUser) => {
@@ -74,7 +89,8 @@ if (isFirebaseConfigured && auth) {
         uid: fbUser.uid,
         displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Cocinero',
         email: fbUser.email || '',
-        photoURL: fbUser.photoURL || undefined,
+        photoURL: fbUser.photoURL || '',
+        bio: '',
         isProfilePrivate: false,
         defaultRecipePublic: true,
         followersCount: 0,
@@ -95,7 +111,7 @@ if (isFirebaseConfigured && auth) {
               hasCompletedTutorial: Boolean(data.hasCompletedTutorial || localTutorialFlag)
             } as UserProfile;
           } else {
-            await setDoc(doc(db, 'users', fbUser.uid), profile);
+            await setDoc(doc(db, 'users', fbUser.uid), sanitizeForFirestore(profile));
           }
         } catch (e) {
           console.warn('Error sincronizando perfil en Firestore:', e);
@@ -177,7 +193,7 @@ export const authService = {
 
     if (isFirebaseConfigured && db && auth?.currentUser) {
       try {
-        await setDoc(doc(db, 'users', currentUser.uid), currentUser, { merge: true });
+        await setDoc(doc(db, 'users', currentUser.uid), sanitizeForFirestore(currentUser), { merge: true });
       } catch (err) {
         console.warn('Error guardando perfil en Firestore:', err);
       }
@@ -227,6 +243,8 @@ export const authService = {
         uid,
         displayName: displayName || email.split('@')[0],
         email,
+        photoURL: '',
+        bio: '',
         followersCount: 0,
         followingCount: 0,
         defaultRecipePublic: true,
@@ -238,7 +256,7 @@ export const authService = {
 
       if (db) {
         try {
-          await setDoc(doc(db, 'users', uid), newProfile);
+          await setDoc(doc(db, 'users', uid), sanitizeForFirestore(newProfile));
         } catch (e) {
           console.warn('Error guardando nuevo usuario en Firestore:', e);
         }
@@ -266,13 +284,60 @@ export const authService = {
 
   async loginWithGoogle(): Promise<UserProfile> {
     if (isFirebaseConfigured && auth) {
-      const provider = new GoogleAuthProvider();
-      provider.addScope('profile');
-      provider.addScope('email');
-      provider.setCustomParameters({
-        prompt: 'select_account'
-      });
-      const result = await signInWithPopup(auth, provider);
+      let result;
+
+      if (Capacitor.isNativePlatform()) {
+        const webClientId = ((import.meta as any).env?.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
+        try {
+          if (webClientId) {
+            await SocialLogin.initialize({
+              google: {
+                webClientId: webClientId,
+                mode: 'online'
+              }
+            });
+          }
+
+          const socialRes = await SocialLogin.login({
+            provider: 'google',
+            options: {}
+          });
+
+          const idToken = (socialRes.result as any)?.idToken || (socialRes.result as any)?.authentication?.idToken;
+          if (!idToken) {
+            throw new Error('Google no devolvió un token de identificación (idToken).');
+          }
+
+          const credential = GoogleAuthProvider.credential(idToken);
+          result = await signInWithCredential(auth, credential);
+        } catch (err: any) {
+          console.warn('Detalles de inicio de sesión con Google en móvil:', err);
+          if (err.code === 'auth/account-exists-with-different-credential') {
+            throw new Error(
+              'Ya existe una cuenta creada con este correo usando contraseña. Inicia sesión con correo/contraseña primero para vincularla.'
+            );
+          }
+          if (err.message?.includes('cancel') || err.message?.includes('Cancel') || err.name === 'AbortError') {
+            throw new Error(
+              'Inicio de sesión cancelado o ventana cerrada. Si no la cerraste, verifica que la huella SHA-1 esté agregada a tu app en Firebase Console y vuelve a descargar el archivo google-services.json actualizado.'
+            );
+          }
+          if (err.message?.includes('28444') || err.message?.includes('Developer console is not set up correctly') || err.message?.includes('10:') || !webClientId) {
+            throw new Error(
+              'Para iniciar sesión con Google en Android, añade tu Web Client ID en VITE_GOOGLE_WEB_CLIENT_ID en el archivo .env y registra la huella SHA-1 en Firebase Console.'
+            );
+          }
+          throw err;
+        }
+      } else {
+        const provider = new GoogleAuthProvider();
+        provider.addScope('profile');
+        provider.addScope('email');
+        provider.setCustomParameters({
+          prompt: 'select_account'
+        });
+        result = await signInWithPopup(auth, provider);
+      }
       const additional = getAdditionalUserInfo(result);
       const isNew = Boolean(
         additional?.isNewUser || 
@@ -287,19 +352,19 @@ export const authService = {
         uid: result.user.uid,
         displayName: result.user.displayName || result.user.email?.split('@')[0] || 'Cocinero',
         email: result.user.email || '',
-        photoURL: result.user.photoURL || undefined,
+        photoURL: result.user.photoURL || '',
         isNewUser: isNew && !localTutorial,
         hasCompletedTutorial: hasCompleted
       };
 
       if (db) {
         try {
-          await setDoc(doc(db, 'users', result.user.uid), {
+          await setDoc(doc(db, 'users', result.user.uid), sanitizeForFirestore({
             displayName: currentUser.displayName,
             email: currentUser.email,
-            photoURL: currentUser.photoURL || null,
+            photoURL: currentUser.photoURL || '',
             hasCompletedTutorial: hasCompleted
-          }, { merge: true });
+          }), { merge: true });
         } catch (e) {
           console.warn('Error sincronizando Google user en Firestore:', e);
         }

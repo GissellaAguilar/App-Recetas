@@ -11,3 +11,7 @@ capacitor-cordova-ios-plugins
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml
+
+# Google Firebase Services
+GoogleService-Info.plist
+**/GoogleService-Info.plist

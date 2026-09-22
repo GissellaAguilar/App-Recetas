@@ -92,9 +92,9 @@ export const RecipeDetailPage: React.FC = () => {
     recipeRepository.updateRating(recipe.id, updatedStats.ratingAverage, updatedStats.ratingsCount);
   };
 
-  const handleToggleFollowAuthor = () => {
+  const handleToggleFollowAuthor = async () => {
     if (!recipe.authorId) return;
-    const following = socialService.toggleFollowChef(recipe.authorId);
+    const following = await socialService.toggleFollowChef(recipe.authorId);
     setIsFollowingAuthor(following);
   };
 
@@ -187,39 +187,76 @@ export const RecipeDetailPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Notificación de ingredientes agregados */}
+        {/* Notificación Push-Up Flotante Superior de ingredientes agregados */}
         {shoppingAddedNotice && (
           <div
             style={{
+              position: 'fixed',
+              top: '20px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: '92%',
+              maxWidth: '460px',
               padding: '12px 18px',
-              borderRadius: '14px',
-              background: 'rgba(34, 197, 94, 0.15)',
-              border: '1px solid #22c55e',
-              color: '#22c55e',
-              fontWeight: 'bold',
-              margin: '12px 0',
+              borderRadius: '18px',
+              background: 'var(--color-surface, #ffffff)',
+              border: '1.5px solid #22c55e',
+              boxShadow: '0 12px 30px rgba(0,0,0,0.22)',
+              zIndex: 9999,
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'center'
+              alignItems: 'center',
+              animation: 'slideDown 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
             }}
           >
-            <span>✓ ¡Ingredientes añadidos a tu Lista de Compras!</span>
-            <button
-              type="button"
-              onClick={() => setIsShoppingOpen(true)}
-              style={{
-                background: '#22c55e',
-                color: '#fff',
-                border: 'none',
-                padding: '6px 12px',
-                borderRadius: '10px',
-                cursor: 'pointer',
-                fontWeight: 'bold',
-                fontSize: '0.85rem'
-              }}
-            >
-              Ver Lista
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span style={{ fontSize: '1.4rem' }}>🛒</span>
+              <div>
+                <div style={{ fontWeight: 'bold', fontSize: '0.9rem', color: '#22c55e' }}>
+                  ¡Ingredientes añadidos!
+                </div>
+                <div style={{ fontSize: '0.78rem', opacity: 0.8 }}>
+                  Se agregaron a tu Lista de Compras
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShoppingAddedNotice(false);
+                  setIsShoppingOpen(true);
+                }}
+                style={{
+                  background: '#22c55e',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '7px 14px',
+                  borderRadius: '12px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold',
+                  fontSize: '0.85rem',
+                  boxShadow: '0 2px 6px rgba(34, 197, 94, 0.3)'
+                }}
+              >
+                Ver Lista
+              </button>
+              <button
+                type="button"
+                onClick={() => setShoppingAddedNotice(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  fontSize: '1.1rem',
+                  cursor: 'pointer',
+                  opacity: 0.6,
+                  padding: '4px'
+                }}
+                aria-label="Cerrar"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         )}
 
